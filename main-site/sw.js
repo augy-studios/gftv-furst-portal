@@ -1,12 +1,12 @@
-const CACHE = "template-offline-v1";
+const CACHE = "furstgftv-v1";
 
 const ASSETS = [
   "/",
   "/index.html",
   "/style.css",
   "/script.js",
-  "/templateicon1-192.png",
-  "/templateicon1-512.png",
+  "/GFC-192.png",
+  "/GFC-512.png",
   "/favicon.ico",
   "/manifest.json"
 ];
