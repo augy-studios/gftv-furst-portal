@@ -169,13 +169,18 @@ function handleListKey(event) {
   }
 }
 
-// Switches to the chosen language and closes the dialog.
+// Switches to the chosen language and leaves the dialog open, so the visitor
+// sees the page change and closes the dialog themselves. The tick moves to
+// the chosen row, which keeps keyboard focus.
 function choose(code) {
-  // Selecting the active row just closes.
   if (code !== getLocale()) {
     setLocale(code);
   }
-  closeModal(MODAL_ID);
+  syncSelection();
+  const chosenRow = listRows().find((row) => row.getAttribute('data-locale') === code);
+  if (chosenRow) {
+    chosenRow.focus();
+  }
 }
 
 // Opens the picker with focus on the language in use.
