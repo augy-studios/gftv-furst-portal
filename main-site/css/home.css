@@ -1,0 +1,413 @@
+/* Home page extras that make the first screen friendlier: the hero band with
+   the HelloSmile mascot and greeting, and the strip of photos from past furcons
+   and GFTV meets.
+
+   The band follows the gftv.asia home page: one solid colour across the full
+   width, with its own text tokens so the words on it stay readable in every
+   colour theme and mode. No gradients, no masks. Loaded after css/app.css, so
+   the hero rules here refine the ones there. */
+
+/* ---------------------------------------------------------------------- */
+/* Band tokens, one block per colour theme x mode, as in style.css         */
+/* ---------------------------------------------------------------------- */
+
+/* Measured contrast (WCAG):
+   band text on band     15.0  14.1  14.5  14.4  (classic light, classic dark, hello light, hello dark)
+   band muted on band     9.5   7.5   6.1   8.4
+   accent on band        11.0  12.0  12.7  12.1
+   band text on chip     10.3  10.6  12.5  10.9
+   band muted on chip     6.5   5.7   5.3   6.4
+   field edge on band     9.5   7.5   6.1   8.4  (the search field's outline, 3:1 needed)
+   greeting chip (hello light only): --brand-text on --brand, 9.6
+   The focus ring on the band is the band text colour, so it clears 3:1 against
+   the band by the same margin as the text does. Inside the search field, which
+   is filled with --bg, the ring goes back to the page's own --brand-dark
+   (5.7, 8.2, 3.4, 13.8 against --bg). */
+:root[data-color-theme="classic"][data-mode="light"] {
+  --hero-band: #23272e;
+  --hero-band-text: #ffffff;
+  --hero-band-muted: #c8ced6;
+  --hero-band-accent: #fedc00;
+}
+
+:root[data-color-theme="classic"][data-mode="dark"] {
+  --hero-band: #1a2129;
+  --hero-band-text: #eceff3;
+  --hero-band-muted: #a7b2be;
+  --hero-band-accent: #fedc00;
+}
+
+:root[data-color-theme="hello"][data-mode="light"] {
+  --hero-band: #fff4bf;
+  --hero-band-text: #2a2000;
+  --hero-band-muted: #6a5a00;
+  --hero-band-accent: #3a3000;
+}
+
+:root[data-color-theme="hello"][data-mode="dark"] {
+  --hero-band: #241f0c;
+  --hero-band-text: #f5f0dc;
+  --hero-band-muted: #c4ba8e;
+  --hero-band-accent: #fedc00;
+}
+
+/* Derived from the four blocks above, so they follow every combination. */
+:root {
+  --hero-band-chip: color-mix(in srgb, var(--hero-band-text) 10%, var(--hero-band));
+  --hero-band-edge: color-mix(in srgb, var(--hero-band-text) 22%, var(--hero-band));
+}
+
+/* ---------------------------------------------------------------------- */
+/* Hero band                                                               */
+/* ---------------------------------------------------------------------- */
+
+/* The band reaches the edges of the window with a box shadow clipped to the
+   band's own height. A shadow adds nothing to the page's scroll width, so
+   unlike a wide pseudo element it never brings back a sideways scrollbar.
+   Pulling the band up by main's top padding makes it meet the header. */
+.hero.hero-band {
+  position: relative;
+  margin-top: -1.5rem;
+  padding: 2.5rem 0 2.75rem;
+  text-align: start;
+  color: var(--hero-band-text);
+  background: var(--hero-band);
+  box-shadow: 0 0 0 100vmax var(--hero-band);
+  clip-path: inset(0 -100vmax);
+  transition: background-color var(--motion) ease, box-shadow var(--motion) ease, color var(--motion) ease;
+  /* On the band the page accent can sit too close to the band colour, so the
+     focus ring takes the band text colour, which is 14:1 or better against it. */
+  --focus-ring: var(--hero-band-text);
+}
+
+/* Text on the left, the mascot on the right. On a phone the mascot moves up
+   beside the greeting (see the small screen rules below). */
+.hero-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "hello  mascot"
+    "title  mascot"
+    "lede   mascot"
+    "search mascot"
+    "stats  mascot";
+  align-items: start;
+  column-gap: 3rem;
+}
+
+/* The greeting is a friendly lead-in to the title, not a second title: it is
+   clearly smaller than the h1 and set in the band's accent colour. */
+.hero-hello {
+  grid-area: hello;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.5rem;
+  margin-bottom: 0.6rem;
+  font-size: clamp(1.25rem, 3.5vw, 1.75rem);
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--hero-band-accent);
+}
+
+/* On the pale Hello band a dark accent would read as more title text, so the
+   greeting sits on a solid HelloSmile yellow pill instead. */
+:root[data-color-theme="hello"][data-mode="light"] .hero-hello {
+  justify-self: start;
+  padding: 0.2rem 0.8rem;
+  border-radius: 999px;
+  background: var(--brand);
+  color: var(--brand-text);
+}
+
+/* In Chinese the reader's own greeting is already Chinese, so the fixed
+   Singapore Chinese one after it would only repeat it. */
+html[lang^="zh"] .hero-greeting-zh { display: none; }
+
+.hero.hero-band h1 {
+  grid-area: title;
+  max-width: 20ch;
+  margin: 0;
+  color: var(--hero-band-text);
+}
+
+.hero.hero-band .lede {
+  grid-area: lede;
+  max-width: 36rem;
+  margin: 0.75rem 0 0;
+  color: var(--hero-band-muted);
+}
+
+.hero.hero-band .hero-search {
+  grid-area: search;
+  width: 100%;
+  max-width: 36rem;
+  margin: 1.5rem 0 0;
+}
+
+/* The search field sits on the page background, not on a tint of the band,
+   so it reads as the one thing to type into. Its outline uses the band's muted
+   colour, which keeps 3:1 or better against the band in every combination. */
+.hero.hero-band .search-field {
+  background: var(--bg);
+  border-color: var(--hero-band-muted);
+  color: var(--text);
+}
+
+/* The clear button sits inside the field, on --bg rather than on the band,
+   so the band's ring colour would vanish there (white on white in classic
+   light). It takes the page's ring again, which is made for --bg. */
+.hero.hero-band .search-field .icon-btn {
+  --focus-ring: var(--brand-dark);
+}
+
+/* The field has its own clear button, so the browser's built in one (a second
+   cross in Chrome and Safari) is hidden. */
+.hero-search input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
+.hero.hero-band .hero-stats {
+  grid-area: stats;
+  justify-content: flex-start;
+  margin-top: 1rem;
+}
+
+.hero.hero-band .stat-chip {
+  background: var(--hero-band-chip);
+  border-color: var(--hero-band-edge);
+  color: var(--hero-band-muted);
+}
+
+.hero.hero-band .stat-chip strong {
+  color: var(--hero-band-text);
+}
+
+.hero-mascot {
+  grid-area: mascot;
+  align-self: center;
+  width: clamp(11rem, 22vw, 16rem);
+  height: auto;
+  transition: transform var(--motion) ease;
+}
+
+/* On the pale Hello band the yellow face needs a soft shadow to stand off the
+   band. On the darker bands it stands out by itself, and a shadow there would
+   only draw a grey halo round it. */
+:root[data-color-theme="hello"][data-mode="light"] .hero-mascot {
+  filter: drop-shadow(0 10px 18px var(--shadow));
+}
+
+/* A small hello when someone points at the mascot. Short, and only on hover,
+   so nothing moves on its own. */
+.hero-mascot:hover {
+  transform: rotate(-6deg) scale(1.03);
+}
+
+@media (max-width: 640px) {
+  .hero-inner { column-gap: 1rem; }
+  .hero-mascot { width: clamp(6rem, 24vw, 9rem); }
+}
+
+/* On a phone the mascot sits beside the greeting, so the search box and the
+   stats still fit on the first screen of a 360 by 780 phone. */
+@media (max-width: 480px) {
+  .hero.hero-band { padding: 1.25rem 0 1.5rem; }
+  .hero-inner {
+    grid-template-areas:
+      "hello  mascot"
+      "title  title"
+      "lede   lede"
+      "search search"
+      "stats  stats";
+    align-items: center;
+  }
+  .hero-hello { margin-bottom: 0; }
+  .hero-mascot { width: 4.5rem; align-self: center; }
+  .hero.hero-band h1 { margin-top: 0.5rem; max-width: none; }
+  .hero.hero-band .lede { margin-top: 0.5rem; font-size: 1rem; }
+  .hero.hero-band .hero-search { margin-top: 1rem; }
+  .hero.hero-band .hero-stats { margin-top: 0.75rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-mascot, .hero.hero-band { transition: none; }
+  .hero-mascot:hover { transform: none; }
+}
+
+/* ---------------------------------------------------------------------- */
+/* Photo strip                                                             */
+/* ---------------------------------------------------------------------- */
+
+.photos-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.photos-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin-top: 0.35rem;
+}
+
+.photos-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  transition: gap var(--motion) ease;
+}
+
+.photos-links a:hover { gap: 0.55rem; }
+.photos-links svg { width: 16px; height: 16px; }
+
+.photos-toggle { flex: none; }
+.photos-toggle svg { width: 16px; height: 16px; }
+
+/* The strip runs the full width of the window. 100vw counts a desktop
+   scrollbar too, so the page clips sideways overflow rather than gaining a
+   sideways scrollbar of that width. clip, unlike hidden, makes no scroll
+   container, so the sticky header keeps working. */
+body { overflow-x: clip; }
+
+/* The viewport is the strip's window. Without script, or with reduced motion,
+   it scrolls sideways by hand. While the reel moves on its own the window
+   clips it instead, and photos.js swaps back to scrolling whenever the reel is
+   held (paused, or a photo link has keyboard focus), at the same spot. While
+   the row stands still its inline padding lines the first photo up with the
+   page's text; while it moves the padding goes, or the loop would show an
+   empty gap each time it starts over. */
+.photos-viewport {
+  --photos-inset: max(1rem, calc(50vw - 35rem));
+  margin-inline: calc(50% - 50vw);
+  padding: 0.75rem var(--photos-inset);
+  scroll-padding-inline: var(--photos-inset);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.photo-strip.is-moving .photos-viewport {
+  overflow-x: hidden;
+  padding-inline: 0;
+}
+
+.photos-reel {
+  display: flex;
+  width: max-content;
+}
+
+/* The reel holds the list twice and slides left by exactly one copy, so the
+   loop has no seam. photos.js sets the duration from the reel's width, so the
+   speed is the same on every screen. */
+.photo-strip.is-moving .photos-reel {
+  animation: photos-slide var(--photos-duration, 120s) linear infinite;
+}
+
+.photo-strip.is-moving .photos-viewport:hover .photos-reel,
+.photo-strip.is-offscreen .photos-reel {
+  animation-play-state: paused;
+}
+
+@keyframes photos-slide {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+/* Each list ends with half a gap on both sides, so two lists side by side are
+   exactly twice one list and the -50% step lands on the same picture. */
+.photos-list {
+  display: flex;
+  align-items: flex-start;
+  gap: 1.25rem;
+  padding-inline: 0.625rem;
+  list-style: none;
+}
+
+.photo-item { flex: none; }
+
+/* A snapshot: the picture at one height, its natural width kept between two
+   bounds, and the caption wrapping to the picture's width. A slight tilt that
+   alternates along the row keeps it from looking like a grid. */
+.photo-card {
+  /* A glass card, but without the backdrop blur: behind the strip is the
+     plain page background, so the blur shows nothing, and blurring thirty two
+     moving cards on every frame would cost a phone real battery. */
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  width: min-content;
+  padding: 0.45rem 0.45rem 0.6rem;
+  border-radius: var(--radius-sm);
+  transform: rotate(-1.5deg);
+  transition: transform var(--motion) ease;
+}
+
+.photo-item:nth-child(even) .photo-card { transform: rotate(1.25deg) translateY(0.35rem); }
+.photo-item:nth-child(3n) .photo-card { transform: rotate(-0.5deg) translateY(-0.2rem); }
+.photo-item .photo-card:hover,
+.photo-item .photo-card:focus-within { transform: rotate(0deg) translateY(-0.2rem); }
+
+.photo-card img {
+  display: block;
+  width: auto;
+  height: 10.5rem;
+  min-width: 12.5rem;
+  max-width: 19rem;
+  object-fit: cover;
+  object-position: 50% 30%;
+  border-radius: calc(var(--radius-sm) - 3px);
+  background: var(--surface-active);
+}
+
+.photo-card figcaption {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.5rem 0.15rem 0;
+  font-size: 0.875rem;
+  line-height: 1.3;
+}
+
+.photo-title,
+.photo-title:link,
+.photo-title:visited {
+  color: var(--text);
+  font-weight: 600;
+  border-radius: calc(var(--radius-sm) / 2);
+}
+
+.photo-title:hover { color: var(--brand-text); }
+
+/* The arrow out of the page marks the caption as a link, alongside its weight,
+   since links here carry no underline. */
+.photo-title .icon {
+  display: inline-flex;
+  vertical-align: -0.1em;
+  color: var(--text-muted);
+}
+
+.photo-title .icon svg { width: 0.85em; height: 0.85em; }
+
+.photo-credit {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+@media (max-width: 480px) {
+  .photo-card img { height: 9rem; min-width: 10.5rem; max-width: 15rem; }
+  .photos-list { gap: 1rem; padding-inline: 0.5rem; }
+}
+
+/* With reduced motion nothing slides: the copy that exists only for the loop
+   goes away, as does the pause button, and the row scrolls by hand. */
+@media (prefers-reduced-motion: reduce) {
+  .photo-strip .photos-reel { animation: none !important; }
+  .photo-strip .photos-viewport { overflow-x: auto !important; }
+  .photos-list[aria-hidden="true"] { display: none; }
+  .photos-toggle { display: none; }
+  .photo-card { transition: none; }
+}

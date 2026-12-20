@@ -17,11 +17,33 @@ Telegram bot are in the [project README](../README.md).
 Both pages share the same head, official bar, header, theme modal and footer.
 Change them on both together.
 
+The home page, top to bottom: the hero on a solid colour band (a "Hello! 哈喽!"
+greeting with HelloSmile, search and the stat chips), the next furcon
+spotlight, the photo strip, This week, and Browse furcons. When there is
+nothing to show (no cons this week, no search results, nothing followed yet)
+HelloSmile says so with a friendly line. Home-only styles are in
+`css/home.css`; the spotlight and empty states are in `css/app.css`.
+
+### Photos
+
+`images/cons/` and `images/meets/` hold the 16 photos in the home photo strip,
+fursuits and plush only. The convention photos come from GFTV News stories
+(globalfurrytv.news.blog) and the meet photos from gftv.asia (GFTV's
+HelloSpot meets). Every photo shows the credit its source gives, for example
+"Photo: Blue Wendel (FurTimes)" or "Photo via Facebook"; where the source names
+no one, the credit is the GFTV outlet that published it ("Photo: GFTV News",
+"Photo: GFTV"). Each caption links to its source: the GFTV News story for con
+photos, HelloSpot for meet photos. Add a photo only with its credit
+and source link, and add it to `PRECACHE` in `sw.js`. `images/hellosmile-256.webp`
+and `hellosmile-512.webp` are the HelloSmile mascot.
+
 ## Browser modules (`js/`)
 
 | File | What it does |
 | --- | --- |
 | `app.js` | Entry point of the home page: filters, search, views, routing, wiring everything below. |
+| `spotlight.js` | The next furcon spotlight at the top of the page: picks the next con to start that is not called off, and shows a countdown ("Starts today", "in 3 days"). |
+| `photos.js` | The home photo strip: the looping reel, its Pause and Play button, pausing on hover, focus, touch and off screen, and standing still with reduced motion. |
 | `data.js` | Loads `/api/furcons`, keeps the last good copy in localStorage for offline use. |
 | `format.js` | Dates (Singapore conventions, `en-SG` and `zh-SG`), countdowns, status names, country names. |
 | `list.js`, `calendar.js`, `detail.js` | The list view (20 cons a page, with Previous, page numbers and Next under it), the month calendar, and a con's details dialog (with `.ics` download and share). |
@@ -70,8 +92,8 @@ site follows the choices made on the site; `/unlink` lets it manage its own.
 
 ## Offline
 
-`sw.js` precaches every page, script, style, language file, the font and the
-icons. `/api/furcons` is fetched network first and falls back to the last
+`sw.js` precaches every page, script, style, language file, the font, the
+icons, HelloSmile and the photo strip images. `/api/furcons` is fetched network first and falls back to the last
 copy; flags are saved the first time they are shown. A new version never
 takes over by itself: the update bar asks first (`docs/update-bar-spec.md`).
 **Bump `VERSION` in `sw.js` on every change to the site**, or nobody is told

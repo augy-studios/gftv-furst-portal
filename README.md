@@ -12,6 +12,13 @@ or both: a Monday digest of the week's cons, changes to followed cons,
 reminders before they start, and new cons in chosen regions. The site is an
 installable PWA that keeps working offline with the last list it saw.
 
+The home page greets visitors with HelloSmile, spotlights the next con to
+start, and shows a strip of fursuit and plush photos from past cons and meets.
+The photos come from GFTV News (globalfurrytv.news.blog) and gftv.asia. Each
+shows the credit its source gives, or the GFTV outlet that published it when
+the source names no one, and links to its source: the GFTV News story, or
+HelloSpot for meet photos.
+
 ## How the data flows
 
 ```text

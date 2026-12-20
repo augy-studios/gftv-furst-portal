@@ -27,6 +27,8 @@ import {
 } from './list.js';
 import { renderCalendar, setCalendarMonth } from './calendar.js';
 import { openCon, closeCon, refreshCon } from './detail.js';
+import { renderSpotlight } from './spotlight.js';
+import { initPhotoStrip } from './photos.js';
 
 const VIEW_KEY = 'gftv-furst.view';
 const SEARCH_DELAY = 150;
@@ -36,6 +38,11 @@ const SEARCH_DELAY = 150;
 // so no part of the row above the count shows under the header.
 const PAGE_SCROLL_ROOM = 12;
 const NO_BREAK_SPACE = '\u00a0';
+
+// HelloSmile, the GFTV mascot, cheers up the empty states. The 256 pixel file
+// is sharp at the 112 CSS pixels it is shown at, even on a 2x screen.
+const MASCOT_SOURCE = '/images/hellosmile-256.webp';
+const MASCOT_SIZE = 112;
 
 const CON_PATH = /^\/con\/([^/]+)\/?$/;
 const CON_ID = /^[0-9]{4}-[a-z0-9]{10}(-[a-z0-9]{1,8})?$/;
@@ -346,7 +353,9 @@ function weekLists(cons) {
   return { ongoing, upcoming };
 }
 
-// The "this week" cards: ongoing now, and starting in the next 7 days.
+// The "this week" cards: ongoing now, and starting in the next 7 days. With
+// none, HelloSmile says it is a quiet week. The next con spotlight above the
+// week is drawn here too, so both always agree on "today".
 function renderWeek(data) {
   const locale = getLocale();
   const { ongoing, upcoming } = weekLists(data.cons);
@@ -361,34 +370,117 @@ function renderWeek(data) {
   elementById('weekOngoingTitle').classList.toggle('hidden', ongoing.length === 0);
   elementById('weekUpcomingTitle').classList.toggle('hidden', upcoming.length === 0);
   elementById('weekEmpty').classList.toggle('hidden', ongoing.length + upcoming.length > 0);
+  elementById('weekError').classList.add('hidden');
+  // The next con to start sits just above the week, so it is drawn with it.
+  renderSpotlight(elementById('spotlight'), data.cons, { today, locale, onOpen: openFromUi });
 }
 
-// The "nothing found" box, with buttons to widen the search or clear filters.
-// A different message is used when the empty result is only because the reader
-// follows no cons yet.
-function renderEmpty(container) {
-  const box = createElement('div', { class: 'empty-state glass-card' });
-  let messageKey = 'browse.empty';
-  if (state.followingOnly && !state.query) {
-    messageKey = 'browse.empty-following';
+// The HelloSmile mascot for an empty state. It is decoration: the words next
+// to it say everything, so it has an empty alt text.
+function mascotImage() {
+  return createElement('img', {
+    class: 'mascot-empty-image',
+    src: MASCOT_SOURCE,
+    alt: '',
+    width: MASCOT_SIZE,
+    height: MASCOT_SIZE,
+    decoding: 'async',
+    loading: 'lazy',
+  });
+}
+
+// True when "Following only" is on and the reader follows no con at all, so
+// the list is empty for that reason alone.
+function followsNothing() {
+  if (state.followingOnly && getFollows().length === 0) {
+    return true;
   }
-  box.append(createElement('p', { text: translate(messageKey) }));
+  return false;
+}
+
+// The words of the "nothing found" box, both already translated: a short
+// friendly title and a line saying why the list is empty. Four cases:
+// "Following only" is on and the reader follows nothing at all yet;
+// "Following only" is on and none of the followed cons fit the other filters;
+// the search matches nothing; or the filters match nothing.
+function emptyMessage() {
+  if (followsNothing()) {
+    return { title: translate('browse.empty-none-followed-title'), text: translate('browse.empty-none-followed') };
+  }
+  const title = translate('browse.empty-title');
+  if (state.followingOnly && !state.query) {
+    return { title, text: translate('browse.empty-following') };
+  }
+  if (state.query) {
+    return { title, text: translate('browse.empty-query', { query: state.query }) };
+  }
+  return { title, text: translate('browse.empty') };
+}
+
+// True while the browse list shows the "Nothing followed yet" box.
+function isShowingNoneFollowed() {
+  return Boolean(elementById('listView').querySelector('.mascot-empty[data-reason="none-followed"]'));
+}
+
+// After a button in the "nothing found" box redraws the list, that button is
+// gone, so keyboard focus moves to the Browse furcons heading (it takes focus
+// from script only) instead of falling back to the top of the page.
+function focusResults() {
+  elementById('browseTitle').focus();
+}
+
+// The buttons under the "nothing found" message. Someone who follows nothing
+// gets one way out: show every furcon again. Otherwise the buttons widen the
+// search to all years and clear the filters, when those would change anything.
+function emptyActions() {
   const row = createElement('div', { class: 'empty-actions' });
+  if (followsNothing()) {
+    const showAllButton = createElement('button', { class: 'btn btn-small', type: 'button', text: translate('browse.show-all') });
+    showAllButton.addEventListener('click', () => {
+      state.followingOnly = false;
+      state.page = 1;
+      render();
+      // The Following only chip is what this button switched off, so focus
+      // lands on it, where the reader can switch it back on.
+      elementById('followingOnly').focus();
+    });
+    row.append(showAllButton);
+    return row;
+  }
   if (state.year !== 'all') {
     const allYearsButton = createElement('button', { class: 'btn btn-small', type: 'button', text: translate('browse.search-all-years') });
     allYearsButton.addEventListener('click', () => {
       state.year = 'all';
       state.page = 1;
       render();
+      focusResults();
     });
     row.append(allYearsButton);
   }
   if (hasActiveFilters()) {
     const clear = createElement('button', { class: 'btn btn-small btn-quiet', type: 'button', text: translate('browse.clear') });
-    clear.addEventListener('click', clearFilters);
+    clear.addEventListener('click', () => {
+      clearFilters();
+      focusResults();
+    });
     row.append(clear);
   }
-  box.append(row);
+  return row;
+}
+
+// The "nothing found" box: HelloSmile, a friendly title, why the list is
+// empty, and buttons to widen the search or clear the filters.
+function renderEmpty(container) {
+  const message = emptyMessage();
+  const text = createElement('div', { class: 'mascot-empty-text' }, [
+    createElement('p', { class: 'mascot-empty-title', text: message.title }),
+    createElement('p', { text: message.text }),
+    emptyActions(),
+  ]);
+  const box = createElement('div', { class: 'mascot-empty glass-card' }, [mascotImage(), text]);
+  if (followsNothing()) {
+    box.setAttribute('data-reason', 'none-followed');
+  }
   container.replaceChildren(box);
 }
 
@@ -790,7 +882,11 @@ function wireToolbar() {
     state.page = 1;
     render();
   });
-  elementById('clearFilters').addEventListener('click', clearFilters);
+  elementById('clearFilters').addEventListener('click', () => {
+    clearFilters();
+    // The button hides itself once nothing is filtered, taking focus with it.
+    focusResults();
+  });
 
   // View tabs: click, plus arrow keys moving between the two.
   const tabs = elementById('viewTabs');
@@ -872,7 +968,10 @@ function finishLoading() {
   }
 }
 
-// Fetch the data. On failure show the error box and empty the week cards.
+// Fetch the data. On failure show the error box. With no data at all, the
+// week and the spotlight are emptied and say the list could not be loaded,
+// never that it is a quiet week. A failed reload while earlier data is still on
+// screen leaves the week and the spotlight as they are, so they keep agreeing.
 async function load({ force = false } = {}) {
   elementById('browseError').classList.add('hidden');
   try {
@@ -888,10 +987,17 @@ async function load({ force = false } = {}) {
       skeleton.classList.add('hidden');
     }
     elementById('browseError').classList.remove('hidden');
+    if (getData()) {
+      return;
+    }
     for (const id of ['weekOngoing', 'weekUpcoming']) {
       elementById(id).replaceChildren();
     }
-    elementById('weekEmpty').classList.remove('hidden');
+    for (const id of ['weekOngoingTitle', 'weekUpcomingTitle', 'weekEmpty']) {
+      elementById(id).classList.add('hidden');
+    }
+    elementById('weekError').classList.remove('hidden');
+    renderSpotlight(elementById('spotlight'), null);
   }
 }
 
@@ -943,6 +1049,7 @@ function readInitialView() {
 function start() {
   initTheme();
   hydrateIcons();
+  initPhotoStrip();
   wireModals();
   initThemeModal();
   initUpdateBar();
@@ -974,8 +1081,16 @@ function start() {
     syncFollowButtons();
     syncFeedLink();
   });
+  // With Following only on, a follow or unfollow made elsewhere (the dialog,
+  // Telegram, another tab) redraws the list. A star pressed on a card does not,
+  // so the card the reader just unfollowed does not vanish under their finger.
+  // The one exception is the "Nothing followed yet" box: it has no cards to
+  // lose, and once something is followed its words are no longer true.
   document.addEventListener('furst:follows', (event) => {
-    if (state.followingOnly && event.detail && event.detail.source !== 'toggle') {
+    if (!state.followingOnly || !event.detail) {
+      return;
+    }
+    if (event.detail.source !== 'toggle' || isShowingNoneFollowed()) {
       render();
     }
   });

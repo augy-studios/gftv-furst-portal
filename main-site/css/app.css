@@ -200,7 +200,6 @@ html { scroll-padding-top: 7rem; scroll-padding-bottom: 4rem; }
   color: var(--text-muted-strong);
 }
 
-.empty-state { padding: 1.5rem; text-align: center; color: var(--text-muted); }
 .empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; margin-top: 0.75rem; }
 
 /* ---------------------------------------------------------------------- */
@@ -420,6 +419,155 @@ html { scroll-padding-top: 7rem; scroll-padding-bottom: 4rem; }
 .offline-banner svg { width: 18px; height: 18px; }
 
 .footer-data { margin-bottom: 0.4rem; }
+
+/* ---------------------------------------------------------------------- */
+/* Next furcon spotlight                                                   */
+/* ---------------------------------------------------------------------- */
+
+/* One card for the next con to start. The accent ring and the tinted
+   countdown tile are solid token colours: --brand-dark as a ring (a fill,
+   never text), --brand-text on a 16% tint of --brand-dark for the countdown,
+   the same pair the "in 3 days" chips use. */
+.spotlight-card {
+  padding: 1rem 1.25rem 1.25rem;
+  border: 2px solid var(--brand-dark);
+}
+/* Pops in only when it shows a different con from before (spotlight.js adds
+   is-new), so a redraw for a language change or a data reload stays still. */
+.spotlight-card.is-new { animation: furst-pop var(--motion) ease; }
+.spotlight-label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--brand-text);
+}
+.spotlight-label svg { width: 18px; height: 18px; }
+
+.spotlight-body {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1rem 1.25rem;
+}
+
+.spotlight-when {
+  min-width: 9.5rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-sm);
+  text-align: center;
+  background: color-mix(in srgb, var(--brand-dark) 16%, transparent);
+  color: var(--brand-text);
+}
+.spotlight-countdown { font-size: 1.75rem; font-weight: 700; line-height: 1.15; }
+.spotlight-start { margin-top: 0.3rem; font-size: 0.875rem; font-weight: 600; }
+
+.spotlight-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.85rem;
+  min-width: 0;
+  color: var(--text);
+  border-radius: var(--radius-sm);
+}
+.spotlight-main:link, .spotlight-main:visited { color: var(--text); }
+.spotlight-flag { padding-top: 0.25rem; }
+.spotlight-flag .flag { width: 40px; height: 30px; }
+.spotlight-flag .icon { font-size: 2rem; }
+.spotlight-text { display: grid; min-width: 0; gap: 0.15rem; }
+.spotlight-name {
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  transition: color var(--motion) ease;
+}
+.spotlight-main:hover .spotlight-name { color: var(--brand-text); }
+.spotlight-where { color: var(--text-muted); font-size: 0.9375rem; overflow-wrap: anywhere; }
+.spotlight-dates { color: var(--text-muted-strong); font-size: 0.9375rem; font-weight: 600; }
+
+.spotlight-side { display: grid; justify-items: end; gap: 0.5rem; }
+.spotlight-actions { display: flex; align-items: center; gap: 0.35rem; }
+
+/* ---------------------------------------------------------------------- */
+/* Empty states with HelloSmile                                            */
+/* ---------------------------------------------------------------------- */
+
+/* "A quiet week", "Nothing found" and "Nothing followed yet": the mascot
+   beside a short title, the reason and the way out. The picture is
+   decoration (empty alt), the words carry the message. */
+.mascot-empty {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 1.25rem 1.5rem;
+  color: var(--text-muted);
+}
+.mascot-empty-image { flex: none; width: 112px; height: 112px; }
+.mascot-empty-text { display: grid; gap: 0.35rem; min-width: 0; }
+.mascot-empty-title { font-size: 1.25rem; font-weight: 700; line-height: 1.25; color: var(--text); }
+.mascot-empty .empty-actions { justify-content: flex-start; margin-top: 0.5rem; }
+
+@media (max-width: 640px) {
+  .spotlight-body { grid-template-columns: minmax(0, 1fr); gap: 0.85rem; }
+  .spotlight-when {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.25rem 0.75rem;
+    min-width: 0;
+    text-align: start;
+  }
+  .spotlight-start { margin-top: 0; }
+  .spotlight-side {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+/* On a phone the countdown shrinks to a pill beside the con's name instead of
+   a full width tile, so the card stays about as short as a week card. The
+   start date under the countdown goes: the dates line already says it. */
+@media (max-width: 480px) {
+  .spotlight-card { padding: 0.85rem 1rem 0.9rem; }
+  .spotlight-label { margin-bottom: 0.5rem; }
+  .spotlight-body {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "main when"
+      "side side";
+    align-items: start;
+    gap: 0.6rem 0.75rem;
+  }
+  .spotlight-main { grid-area: main; gap: 0.6rem; }
+  .spotlight-when {
+    grid-area: when;
+    display: block;
+    padding: 0.3rem 0.65rem;
+    border-radius: 999px;
+    text-align: center;
+  }
+  .spotlight-countdown { font-size: 1rem; line-height: 1.25; white-space: nowrap; }
+  .spotlight-start { display: none; }
+  .spotlight-side { grid-area: side; }
+  .spotlight-flag { padding-top: 0.15rem; }
+  .spotlight-flag .flag { width: 32px; height: 24px; }
+  .spotlight-name { font-size: 1.1875rem; }
+  .mascot-empty { flex-direction: column; padding: 1.25rem 1rem; text-align: center; }
+  .mascot-empty-image { width: 96px; height: 96px; }
+  .mascot-empty .empty-actions { justify-content: center; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spotlight-card.is-new { animation: none; }
+  .spotlight-name { transition: none; }
+}
 
 /* ---------------------------------------------------------------------- */
 /* Small screens                                                           */

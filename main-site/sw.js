@@ -24,7 +24,7 @@
 //   offline, the cached shell. /con/:id is the home page with a con open, so
 //   it falls back to '/'.
 
-const VERSION = '2026-12-21.5';
+const VERSION = '2026-12-21.7';
 const PREFIX = 'gftv-furst-';
 const CACHE = PREFIX + VERSION;
 const DATA_CACHE = 'furst-data-v1';
@@ -37,6 +37,7 @@ const PRECACHE = [
   '/css/app.css',
   '/css/alerts.css',
   '/css/tour.css',
+  '/css/home.css',
   '/manifest.json',
   '/favicon.ico',
   '/gftv-flag.png',
@@ -82,6 +83,28 @@ const PRECACHE = [
   '/js/pages.js',
   '/js/calendar.js',
   '/js/detail.js',
+  '/js/spotlight.js',
+  '/js/photos.js',
+  // HelloSmile in the home hero and the empty states.
+  '/images/hellosmile-256.webp',
+  '/images/hellosmile-512.webp',
+  // The home photo strip, so it is whole offline (about 570 KB in all).
+  '/images/cons/infurnity-2023.webp',
+  '/images/cons/beastages-2024.webp',
+  '/images/cons/thaitails-2024.webp',
+  '/images/cons/qfc-2024.webp',
+  '/images/cons/furum-2024-panel.webp',
+  '/images/cons/furum-2024-group.webp',
+  '/images/cons/mff-2024.webp',
+  '/images/cons/furry-tea-party-2025.webp',
+  '/images/cons/furfesta-2025.webp',
+  '/images/cons/infurnity-2025.webp',
+  '/images/cons/furry-tea-party-2026.webp',
+  '/images/meets/pizza-by-the-bay.webp',
+  '/images/meets/ndp-fireworks.webp',
+  '/images/meets/going-in-circles.webp',
+  '/images/meets/plush-friends.webp',
+  '/images/meets/hellosmile-team-id.webp',
 ];
 
 // Downloads a file for the precache. A redirected response cannot be served to a navigation, so store a clean copy.

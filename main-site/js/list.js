@@ -166,7 +166,8 @@ export function syncFollowButtons(root = document) {
 // ---------------------------------------------------------------------------
 
 // The locale from the options, or the page's current locale when none was given.
-function localeFrom(options) {
+// Shared with the spotlight card, which takes the same options.
+export function localeFrom(options) {
   if (options.locale) {
     return options.locale;
   }
@@ -174,17 +175,35 @@ function localeFrom(options) {
 }
 
 // The "today" date from the options, or the real local today when none was given.
-function todayFrom(options) {
+// Shared with the spotlight card, which takes the same options.
+export function todayFrom(options) {
   if (options.today) {
     return options.today;
   }
   return localToday();
 }
 
+// Makes a plain click on a card's main link open the con dialog through
+// onOpen(id, link), passing the link as the opener (the dialog gives focus back
+// to it when it closes). A modified click (new tab, new window) or a click another
+// handler already took is left to the browser, which follows the link's
+// /con/<id> address. Without onOpen the link is an ordinary link.
+export function openDialogOnPlainClick(link, con, onOpen) {
+  link.addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    if (onOpen) {
+      event.preventDefault();
+      onOpen(con.id, link);
+    }
+  });
+}
+
 // One con as a list item: name, place, dates, badges and the link and follow
 // buttons. Clicking the main part opens the detail dialog through options.onOpen,
 // but a modified click (new tab, new window) is left to the browser.
-// options: { today, locale, compact, withYear, onOpen(id) }
+// options: { today, locale, compact, withYear, onOpen(id, opener) }
 export function conCard(con, options = {}) {
   const locale = localeFrom(options);
   const today = todayFrom(options);
@@ -204,16 +223,7 @@ export function conCard(con, options = {}) {
   });
 
   const main = createElement('a', { class: 'con-main', href: `/con/${encodeURIComponent(con.id)}` });
-  main.addEventListener('click', (event) => {
-    // Let the browser handle new-tab clicks; a plain click opens the dialog.
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-      return;
-    }
-    if (options.onOpen) {
-      event.preventDefault();
-      options.onOpen(con.id, main);
-    }
-  });
+  openDialogOnPlainClick(main, con, options.onOpen);
   const text = createElement('span', { class: 'con-text' }, [
     createElement('span', { class: 'con-name', text: con.name }),
     createElement('span', { class: 'con-where', text: whereText(con, locale) }),
