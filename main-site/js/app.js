@@ -50,7 +50,6 @@ const CON_ID = /^[0-9]{4}-[a-z0-9]{10}(-[a-z0-9]{1,8})?$/;
 // Statuses shown as filter chips, in the order that is most useful to someone
 // planning a trip: what is on, what is coming, then what is over.
 const STATUS_ORDER = ['ongoing', 'incoming', 'to-hold', 'deferred', 'completed', 'cancelled', 'closed', 'other'];
-const HOLD_SLUGS = ['to-hold', 'incoming', 'ongoing'];
 const UPDATES_STEP = 8;
 
 const state = {
@@ -321,13 +320,27 @@ function openFromUi(id) {
 function renderStats(data) {
   const locale = getLocale();
   const numberFormat = new Intl.NumberFormat(intlLocale(locale));
-  const year = Number(today.slice(0, 4));
-  const hold = data.cons.filter((con) => con.year === year && HOLD_SLUGS.includes(statusSlug(con.status))).length;
+  const hold = data.cons.filter((con) => isStillToHoldThisYear(con)).length;
   const weekCons = weekLists(data.cons);
   const countries = new Set(data.cons.map((con) => con.country).filter(Boolean)).size;
   elementById('statHold').textContent = numberFormat.format(hold);
   elementById('statWeek').textContent = numberFormat.format(weekCons.ongoing.length + weekCons.upcoming.length);
   elementById('statCountries').textContent = numberFormat.format(countries);
+}
+
+// True for a con of this calendar year that has dates, has not ended yet and is
+// not called off. The sheet's status is not used here: cons it still marks
+// "To Hold" without ever getting dates would otherwise be counted for the
+// whole year, and a con's dates are what say whether it is still to come.
+function isStillToHoldThisYear(con) {
+  const year = Number(today.slice(0, 4));
+  if (con.year !== year) {
+    return false;
+  }
+  if (!con.start || isCalledOff(con)) {
+    return false;
+  }
+  return dayNumber(lastDay(con)) >= dayNumber(today);
 }
 
 // Ongoing now, and starting within the next 7 days, worked out from the dates
