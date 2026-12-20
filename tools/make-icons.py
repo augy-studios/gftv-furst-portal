@@ -30,6 +30,11 @@ RED = '#fd0000'                         # the G of the wordmark
 RED_DARK = '#c40000'
 GREEN = '#17ad1b'                       # the T of the wordmark
 WORDMARK_TOP = 690
+# The globe sits centred left to right; the pin and the badge are placed
+# relative to it, so the whole glyph moves with it.
+GLOBE_X = SIZE // 2
+GLOBE_Y = 430
+GLOBE_RADIUS = 196
 WORDMARK_BOTTOM = 852
 
 
@@ -72,7 +77,7 @@ def draw_teardrop(pen, center_x, center_y, radius, tip_y, fill):
 def draw_globe(canvas, pen):
     """Draw the globe: a pale disc, blue rim, two parallels, the equator and
     three meridians, with the lines clipped to the disc."""
-    globe_x, globe_y, globe_radius = 486, 430, 196
+    globe_x, globe_y, globe_radius = GLOBE_X, GLOBE_Y, GLOBE_RADIUS
     clip_mask = Image.new('L', canvas.size, 0)
     ImageDraw.Draw(clip_mask).ellipse(circle_box(globe_x, globe_y, globe_radius), fill=255)
     lines = Image.new('RGBA', canvas.size, (0, 0, 0, 0))
@@ -107,7 +112,8 @@ def draw_globe(canvas, pen):
 
 def draw_pin(pen):
     """Draw the red map pin, with a white halo behind it and a paw in its head."""
-    pin_x, pin_y, pin_radius, pin_tip_y = 612, 282, 92, 470
+    # Up and to the right of the globe's centre, its tip resting on the globe.
+    pin_x, pin_y, pin_radius, pin_tip_y = GLOBE_X + 126, GLOBE_Y - 148, 92, GLOBE_Y + 40
     draw_teardrop(pen, pin_x, pin_y, pin_radius + 16, pin_tip_y + 22, CARD)
     draw_teardrop(pen, pin_x, pin_y, pin_radius, pin_tip_y, RED)
     # Paw: the main pad, then four toes (offset x, offset y, radius).
@@ -129,7 +135,8 @@ def draw_pin(pen):
 
 def draw_status_badge(pen):
     """Draw the green disc with a white tick, over the globe's lower left."""
-    badge_x, badge_y, badge_radius = 330, 566, 76
+    # Down and to the left of the globe's centre, overlapping its rim.
+    badge_x, badge_y, badge_radius = GLOBE_X - 156, GLOBE_Y + 136, 76
     pen.ellipse(circle_box(badge_x, badge_y, badge_radius + 16), fill=CARD)
     pen.ellipse(circle_box(badge_x, badge_y, badge_radius), fill=GREEN)
     tick_points = [
