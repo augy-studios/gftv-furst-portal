@@ -6,7 +6,7 @@
 // an Origin check on every state-changing method, plus a JSON content type on
 // requests that carry a body (a plain HTML form cannot send one).
 
-import { siteOrigin } from './env.js';
+import { allowedOrigins } from './env.js';
 
 const MAX_BODY_BYTES = 32 * 1024;
 
@@ -72,7 +72,7 @@ export function guard(request, response, methods) {
   }
 
   const origin = request.headers.origin;
-  if (origin !== siteOrigin() && !isLocalDev(origin)) {
+  if (!allowedOrigins().includes(origin) && !isLocalDev(origin)) {
     fail(response, 403, 'bad_origin');
     return true;
   }

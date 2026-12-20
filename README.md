@@ -98,7 +98,9 @@ changes show from the run after that.
 1. New Project, import `augy-studios/gftv-furst-portal`.
 2. **Root Directory: `main-site`**. Framework preset: Other. No build command,
    no output directory: the files are served as they are.
-3. Domains: add `furst.globalfurry.tv`.
+3. Domains: add `furst.globalfurry.tv` (or `staging.furst.globalfurry.tv`
+   while the old FURST page still holds the main address). The site accepts
+   requests from both addresses, so either works without code changes.
 4. Node.js version 22 (set by `package.json`). Functions run in `sin1`
    (Singapore), set by `vercel.json`.
 
@@ -109,7 +111,7 @@ redeploy so the functions pick them up.
 
 | Variable | Needed for | Required |
 | --- | --- | --- |
-| `SITE_URL` | Origin checks and links in notifications | Yes |
+| `SITE_URL` | The address links in notifications and Telegram messages open, e.g. `https://staging.furst.globalfurry.tv` while on staging. Requests are accepted from both the main and staging addresses either way | Yes |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` | Reading cons, the change log | Yes |
 | `CRON_SECRET` | The daily cron | Yes |
 | `KV_REST_API_URL`, `KV_REST_API_TOKEN` | All notifications | For notifications |
@@ -281,8 +283,11 @@ command menu and group settings) is set in @BotFather, as listed in
    refuses the webhook. This calls `setWebhook` with
    `https://furst.globalfurry.tv/api/telegram/webhook`, the secret, and
    `allowed_updates` of `message` and `callback_query`, sets the bot's command
-   menu, and prints `getWebhookInfo`. Add `SITE_URL=https://...` (a third line
-   in the file, or a third variable) to point it at another deployment. Run it again whenever the command list changes.
+   menu, and prints `getWebhookInfo`. While the site is on staging, add
+   `SITE_URL=https://staging.furst.globalfurry.tv` as a third line in the file
+   (or a third variable), so Telegram calls the staging site. Run the script
+   again when the site moves to its main address (with `SITE_URL` changed or
+   removed), and whenever the command list changes.
 7. **Check the webhook.** Open this address in a browser, with your token
    in place of `<TELEGRAM_BOT_TOKEN>` (the script in step 6 prints the same
    answer at the end):

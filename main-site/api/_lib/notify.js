@@ -21,7 +21,7 @@ import { devices as deviceStore, chats as chatStore, markSent, unmarkSent } from
 import { sendPush, pushConfigured } from './push.js';
 import { sendRichTelegram, channelId, telegramConfigured } from './telegram.js';
 import { tServer } from './i18n-server.js';
-import { optionalEnv } from './env.js';
+import { optionalEnv, siteUrl } from './env.js';
 import {
   DEFAULT_PROMO_URL,
   textOr,
@@ -142,7 +142,7 @@ function digestItems(prefs, locale, context) {
   const buildTelegram = (group) => digestTelegram(group, { bilingual: prefs.digestBilingual, locale, translate, promoUrl: promo });
   return splitDigest(list, buildTelegram).map((group, partIndex) => ({
     key: digestKey('digest:', today, partIndex),
-    push: toPush(digestNotice(group, { locale, translate })),
+    push: toPush(digestNotice(group, { locale, translate, site: siteUrl() })),
     telegram: buildTelegram(group),
   }));
 }
@@ -164,7 +164,7 @@ function changeItems(prefs, locale, context) {
   }
   const items = [];
   for (const [conId, conChanges] of changesByCon) {
-    const notice = changeNotice(conChanges, { locale, translate: context.translate });
+    const notice = changeNotice(conChanges, { locale, translate: context.translate, site: siteUrl() });
     const kinds = conChanges.map((change) => change.kind).join('+');
     items.push({ key: `chg:${conId}:${kinds}:${context.today}`, push: toPush(notice), telegram: toTelegram(notice) });
   }
@@ -180,7 +180,7 @@ function reminderItems(prefs, locale, context) {
   const items = [];
   for (const [when, list] of [['week', due.week], ['today', due.today]]) {
     for (const con of list) {
-      const notice = reminderNotice(con, when, { locale, translate: context.translate });
+      const notice = reminderNotice(con, when, { locale, translate: context.translate, site: siteUrl() });
       items.push({ key: `rem:${con.id}:${when}:${con.start_date}`, push: toPush(notice), telegram: toTelegram(notice) });
     }
   }
@@ -204,7 +204,7 @@ function newConItems(prefs, locale, context) {
   if (fresh.length === 0) {
     return [];
   }
-  const notice = newNotice(fresh, { locale, translate: context.translate, today: context.today });
+  const notice = newNotice(fresh, { locale, translate: context.translate, today: context.today, site: siteUrl() });
   return [{ key: `new:${context.today}`, push: toPush(notice), telegram: toTelegram(notice) }];
 }
 
@@ -339,7 +339,7 @@ async function postChannel(context, counts, dependencies) {
   const notable = context.changes.filter((change) => change.kind === 'new' || change.kind === 'status' || change.kind === 'dates');
   if (notable.length > 0) {
     await postChannelOnce(`channel:changes:${context.today}`, dependencies, async () => {
-      await dependencies.sendRich(channel, channelChangesTelegram(notable, { translate: context.translate }));
+      await dependencies.sendRich(channel, channelChangesTelegram(notable, { translate: context.translate, site: siteUrl() }));
       counts.channel.changes = true;
     });
   }

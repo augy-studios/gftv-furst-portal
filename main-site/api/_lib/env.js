@@ -19,8 +19,10 @@ export function optionalEnv(name, fallback = '') {
   return fallback;
 }
 
-// The public origin, with no trailing slash. Every state-changing request must
-// come from it (http.js guard), and links in notifications are built on it.
+// The public address the site is served from, with no trailing slash. Links in
+// notifications and Telegram messages are built on it, and the setup script
+// points the Telegram webhook at it. Set SITE_URL to the staging address while
+// the site lives there.
 export function siteUrl() {
   return optionalEnv('SITE_URL', 'https://furst.globalfurry.tv').replace(/\/+$/, '');
 }
@@ -28,4 +30,20 @@ export function siteUrl() {
 // The public origin of the site, used to build absolute links.
 export function siteOrigin() {
   return new URL(siteUrl()).origin;
+}
+
+// The addresses FURST is served from. Requests that change something are
+// accepted from any of these, so the site works on both while it moves from
+// staging to its final address.
+const KNOWN_ORIGINS = ['https://furst.globalfurry.tv', 'https://staging.furst.globalfurry.tv'];
+
+// Every origin a state-changing request may come from: the known addresses
+// above, plus SITE_URL's origin in case it is set to yet another address.
+export function allowedOrigins() {
+  const origins = [...KNOWN_ORIGINS];
+  const configuredOrigin = siteOrigin();
+  if (!origins.includes(configuredOrigin)) {
+    origins.push(configuredOrigin);
+  }
+  return origins;
 }

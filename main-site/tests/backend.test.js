@@ -742,3 +742,33 @@ test('every registry locale code has an entry in locales', async () => {
     assert.ok(locales[entry.code], `missing locale table for ${entry.code}`);
   }
 });
+
+test('origin guard: both the main and the staging address may change things, others may not', async () => {
+  const { guard } = await import('../api/_lib/http.js');
+  // A stand-in for Vercel's response object that records the status sent.
+  function fakeResponse() {
+    const recorded = { statusCode: 0, headers: {} };
+    recorded.setHeader = (name, value) => {
+      recorded.headers[name] = value;
+    };
+    recorded.getHeader = (name) => recorded.headers[name];
+    recorded.status = (code) => {
+      recorded.statusCode = code;
+      return recorded;
+    };
+    recorded.json = () => recorded;
+    recorded.end = () => recorded;
+    recorded.send = () => recorded;
+    return recorded;
+  }
+  function deleteFrom(origin) {
+    const response = fakeResponse();
+    const stopped = guard({ method: 'DELETE', headers: { origin } }, response, ['DELETE']);
+    return { stopped, statusCode: response.statusCode };
+  }
+  assert.equal(deleteFrom('https://furst.globalfurry.tv').stopped, false);
+  assert.equal(deleteFrom('https://staging.furst.globalfurry.tv').stopped, false);
+  const refused = deleteFrom('https://example.com');
+  assert.equal(refused.stopped, true);
+  assert.equal(refused.statusCode, 403);
+});
