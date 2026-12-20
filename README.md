@@ -279,11 +279,14 @@ command menu and group settings) is set in @BotFather, as listed in
      TELEGRAM_BOT_TOKEN=123456:ABC-your-token TELEGRAM_WEBHOOK_SECRET=your-secret node scripts/telegram-setup.mjs
      ```
 
-   The site must already be deployed at its address (step 5), or Telegram
-   refuses the webhook. This calls `setWebhook` with
+   The site must already be deployed at its address (step 5). The script
+   first sends the site an empty update with the secret, and stops with a
+   plain explanation if the address is wrong (404) or the secret differs from
+   Vercel's (401). Then it calls `setWebhook` with
    `https://furst.globalfurry.tv/api/telegram/webhook`, the secret, and
    `allowed_updates` of `message` and `callback_query`, sets the bot's command
-   menu, and prints `getWebhookInfo`. While the site is on staging, add
+   menu, and prints where Telegram now sends messages and its last delivery
+   error. While the site is on staging, add
    `SITE_URL=https://staging.furst.globalfurry.tv` as a third line in the file
    (or a third variable), so Telegram calls the staging site. Run the script
    again when the site moves to its main address (with `SITE_URL` changed or
