@@ -209,26 +209,70 @@ site instead of the old Python program in `augy-studios/gftv-furstbot`.
    `@`. The site uses it for the "Chat with the bot" and "Also send to
    Telegram" links.
 4. **Webhook secret.** Set `TELEGRAM_WEBHOOK_SECRET` to a random string of 1 to
-   256 characters from `A-Z a-z 0-9 _ -`, for example
-   `openssl rand -hex 32`. Telegram sends it back on every update, and the
+   256 characters from `A-Z a-z 0-9 _ -`. This makes one in any terminal,
+   Windows included:
+   `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Telegram sends it back on every update, and the
    webhook refuses any call without it.
 5. **Redeploy**, so the function has the new variables.
-6. **Point Telegram at the webhook and set the command menu.** From
-   `main-site/`, with the same token and secret:
+6. **Point Telegram at the webhook and set the command menu.** The script
+   needs the same token and secret as the deployed site. The easiest way,
+   which works in every terminal (Windows PowerShell and Command Prompt,
+   macOS and Linux), is a file:
 
-   ```sh
-   TELEGRAM_BOT_TOKEN=... TELEGRAM_WEBHOOK_SECRET=... node scripts/telegram-setup.mjs
-   ```
+   1. In `main-site/`, create a file called `.env.local` with these two
+      lines, putting in your real values (no quotes, no spaces around `=`):
 
-   This calls `setWebhook` with
+      ```
+      TELEGRAM_BOT_TOKEN=123456:ABC-your-token
+      TELEGRAM_WEBHOOK_SECRET=your-secret
+      ```
+
+      Git ignores every `.env` file except `.env.example`, so this file is
+      never committed. Delete it afterwards if you prefer.
+   2. In the terminal, go to `main-site/` and run:
+
+      ```sh
+      node --env-file=.env.local scripts/telegram-setup.mjs
+      ```
+
+   Or set the two values in the terminal itself. Each shell writes this
+   differently, and the token then stays in the shell's history, so the file
+   above is usually better.
+
+   - **PowerShell** (VS Code's terminal on Windows):
+
+     ```powershell
+     $env:TELEGRAM_BOT_TOKEN = "123456:ABC-your-token"
+     $env:TELEGRAM_WEBHOOK_SECRET = "your-secret"
+     node scripts/telegram-setup.mjs
+     ```
+
+   - **Command Prompt** (`cmd`):
+
+     ```bat
+     set TELEGRAM_BOT_TOKEN=123456:ABC-your-token
+     set TELEGRAM_WEBHOOK_SECRET=your-secret
+     node scripts/telegram-setup.mjs
+     ```
+
+   - **macOS, Linux, Git Bash or WSL:**
+
+     ```sh
+     TELEGRAM_BOT_TOKEN=123456:ABC-your-token TELEGRAM_WEBHOOK_SECRET=your-secret node scripts/telegram-setup.mjs
+     ```
+
+   The site must already be deployed at its address (step 5), or Telegram
+   refuses the webhook. This calls `setWebhook` with
    `https://furst.globalfurry.tv/api/telegram/webhook`, the secret, and
    `allowed_updates` of `message` and `callback_query`, sets the bot's command
-   menu, and prints `getWebhookInfo`. Set `SITE_URL` first to point it at
-   another deployment. Run it again whenever the command list changes.
-7. **Check the webhook:**
+   menu, and prints `getWebhookInfo`. Add `SITE_URL=https://...` (a third line
+   in the file, or a third variable) to point it at another deployment. Run it again whenever the command list changes.
+7. **Check the webhook.** Open this address in a browser, with your token
+   in place of `<TELEGRAM_BOT_TOKEN>` (the script in step 6 prints the same
+   answer at the end):
 
-   ```sh
-   curl "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/getWebhookInfo"
+   ```
+   https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/getWebhookInfo
    ```
 
    `url` should be the address above, `pending_update_count` near 0, and there

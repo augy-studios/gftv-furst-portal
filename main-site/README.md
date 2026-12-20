@@ -115,4 +115,4 @@ about it. `npm run check-sw` checks the precache list and the waiting rule.
 | `npm test` | Unit tests for the API, notifications and the bot. |
 | `npm run check-sw` | Service worker checks. |
 | `npm run check-i18n` | Language files have identical keys. |
-| `node scripts/telegram-setup.mjs` | Point the bot at the webhook and set its commands. |
+| `node --env-file=.env.local scripts/telegram-setup.mjs` | Point the bot at the webhook and set its commands (token and secret in a git-ignored `.env.local`; see the root README for PowerShell). |

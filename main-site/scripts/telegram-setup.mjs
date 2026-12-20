@@ -1,5 +1,12 @@
 // Points Telegram at the webhook and sets the bot's command menu.
-// Run once after deploying, and again whenever the commands change:
+// Run once after deploying, and again whenever the commands change. From
+// main-site/, with the two values in a git-ignored .env.local file (works in
+// every terminal, Windows included):
+//
+//   node --env-file=.env.local scripts/telegram-setup.mjs
+//
+// or with them set in the shell first (the root README shows PowerShell and
+// Command Prompt too):
 //
 //   TELEGRAM_BOT_TOKEN=... TELEGRAM_WEBHOOK_SECRET=... node scripts/telegram-setup.mjs
 //
@@ -16,7 +23,18 @@ if (process.env.SITE_URL) {
 site = site.replace(/\/$/, '');
 
 if (!token || !secret) {
-  console.error('Set TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET.');
+  console.error(`TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET are not set.
+
+Easiest, in any terminal: put these two lines in main-site/.env.local
+  TELEGRAM_BOT_TOKEN=your-token
+  TELEGRAM_WEBHOOK_SECRET=your-secret
+then run, from main-site/:
+  node --env-file=.env.local scripts/telegram-setup.mjs
+
+Or in PowerShell (VS Code on Windows):
+  $env:TELEGRAM_BOT_TOKEN = "your-token"
+  $env:TELEGRAM_WEBHOOK_SECRET = "your-secret"
+  node scripts/telegram-setup.mjs`);
   process.exit(1);
 }
 
