@@ -290,6 +290,21 @@ test('webhook: toggles, regions, bilingual, language, week', async () => {
   await handleUpdate(updateWithText('/language zh'), deps);
   assert.equal((await deps.chats.get('7')).locale, 'zh');
   await handleUpdate(updateWithText('/language en'), deps);
+  // /language alone shows a button per language, the current one ticked.
+  await handleUpdate(updateWithText('/language'), deps);
+  const picker = sent.at(-1);
+  const languageButtons = picker.extra.reply_markup.inline_keyboard.flat();
+  assert.equal(languageButtons.length, 6);
+  assert.equal(languageButtons[0].text, '\u2713 English');
+  const chineseButton = languageButtons.find((button) => button.callback_data === 'lang:zh');
+  assert.equal(chineseButton.text, '华文');
+  // Tapping 华文 switches the chat and turns the buttons into a confirmation.
+  await handleUpdate({ callback_query: { id: 'lang1', data: 'lang:zh', from: {}, message: { message_id: 9, chat: { id: 7, type: 'private' } } } }, deps);
+  assert.equal((await deps.chats.get('7')).locale, 'zh');
+  const edited = sent.at(-1);
+  assert.equal(edited.kind, 'call');
+  assert.equal(edited.method, 'editMessageText');
+  await handleUpdate(updateWithText('/language en'), deps);
   await handleUpdate(updateWithText('/bilingual on'), deps);
   await handleUpdate(updateWithText('/week'), deps);
   // sorted by start date then name, so Furs Upon Malaysia comes before Patas

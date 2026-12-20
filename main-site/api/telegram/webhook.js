@@ -427,16 +427,75 @@ async function startCommand(argument, session, dependencies) {
 }
 
 // /language <code>
+// Each language's own name, as the site's language picker shows it
+// (assets/i18n/locales.js), so people can find theirs whatever the bot is
+// speaking now.
+const LANGUAGE_NAMES = {
+  en: 'English',
+  zh: '华文',
+  ms: 'Bahasa Melayu',
+  ta: 'தமிழ்',
+  tl: 'Tagalog',
+  id: 'Bahasa Indonesia',
+};
+
+// How many language buttons sit side by side in one row.
+const LANGUAGE_BUTTONS_PER_ROW = 2;
+
+// The tick put before the language the chat uses now.
+const CURRENT_LANGUAGE_MARK = '\u2713 ';
+
+// The language buttons, two to a row, with the current language ticked.
+// Tapping one sends "lang:<code>" back to the webhook.
+function languageKeyboard(currentLocale) {
+  const buttons = LOCALES.map((code) => {
+    let label = LANGUAGE_NAMES[code];
+    if (code === currentLocale) {
+      label = CURRENT_LANGUAGE_MARK + label;
+    }
+    return { text: label, callback_data: `lang:${code}` };
+  });
+  const rows = [];
+  for (let start = 0; start < buttons.length; start += LANGUAGE_BUTTONS_PER_ROW) {
+    rows.push(buttons.slice(start, start + LANGUAGE_BUTTONS_PER_ROW));
+  }
+  return { inline_keyboard: rows };
+}
+
+// /language: shows the language buttons. "/language zh" (a known code typed
+// after it) still switches at once, without the buttons.
 async function languageCommand(argument, session) {
   const code = argument.toLowerCase();
   if (!LOCALES.includes(code)) {
-    return session.say('bot.language.usage', { list: LOCALES.join(', ') });
+    return session.say(
+      'bot.language.choose',
+      { name: LANGUAGE_NAMES[session.locale] },
+      { reply_markup: languageKeyboard(session.locale) }
+    );
   }
   session.record.locale = parseLocale(code);
   await session.save();
   // Confirm in the language just chosen, not the one the chat had.
-  const confirmation = session.translate(session.record.locale, 'bot.language.set', { code: session.record.locale });
+  const confirmation = session.translate(session.record.locale, 'bot.language.set', { name: LANGUAGE_NAMES[session.record.locale] });
   return quietly(session.sendText(confirmation));
+}
+
+// A tap on one of the language buttons: switches the chat's language, shows a
+// short confirmation, and turns the buttons message into that confirmation,
+// all in the language just chosen. Works before /start too, like typing
+// /language does.
+async function handleLanguageCallback(callbackQuery, code, dependencies) {
+  const message = callbackQuery.message;
+  const answer = (text) => quietly(dependencies.telegram.answerCallbackQuery(callbackQuery.id, text));
+  if (!message || !message.chat || message.chat.type !== 'private' || !LOCALES.includes(code)) {
+    return answer('');
+  }
+  const session = await openSession(message.chat, callbackQuery.from, dependencies);
+  session.record.locale = parseLocale(code);
+  await session.save();
+  const confirmation = dependencies.translate(session.record.locale, 'bot.language.set', { name: LANGUAGE_NAMES[session.record.locale] });
+  await answer(confirmation);
+  await quietly(dependencies.telegram.callBot('editMessageText', { chat_id: message.chat.id, message_id: message.message_id, text: confirmation }));
 }
 
 // /unlink: keep the device's prefs on this chat and let go of the device.
@@ -624,6 +683,10 @@ function settingsRich(prefs, locale, linked, translate) {
 // A tap on a Follow / Unfollow button. It changes only the record of the chat
 // the button was pressed in.
 async function handleCallback(callbackQuery, dependencies) {
+  const languageMatch = String(textOr(callbackQuery.data, '')).match(/^lang:([a-z]{2})$/);
+  if (languageMatch) {
+    return handleLanguageCallback(callbackQuery, languageMatch[1], dependencies);
+  }
   const translate = dependencies.translate;
   const answer = (text) => quietly(dependencies.telegram.answerCallbackQuery(callbackQuery.id, text));
   const message = callbackQuery.message;
