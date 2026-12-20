@@ -547,11 +547,34 @@ async function disablePush() {
   say(translate('alerts.device.now-off'));
 }
 
+// Opens an empty tab straight away, while the tap that asked for Telegram is
+// still fresh. Browsers (Safari above all) refuse to open a tab once a script
+// has waited on the network, so the tab is opened first and sent to Telegram
+// when the one-time link arrives. The new tab gets no handle back to this
+// page. Returns null when the browser refused anyway.
+function openWaitingTab() {
+  const waitingTab = window.open('', '_blank');
+  if (!waitingTab) {
+    return null;
+  }
+  waitingTab.opener = null;
+  return waitingTab;
+}
+
+// Closes the waiting tab when there turns out to be nothing to open in it.
+function closeWaitingTab(waitingTab) {
+  if (waitingTab && !waitingTab.closed) {
+    waitingTab.close();
+  }
+}
+
 // Starts linking Telegram: makes sure the server knows this device, asks for a one-time
-// link and opens it, then polls until the bot confirms.
-async function linkTelegram() {
+// link and opens it in the tab opened at the tap, then polls until the bot confirms.
+// If no tab could be opened, the panel's "Open Telegram" button carries the link.
+async function linkTelegram(waitingTab) {
   await loadConfig();
   if (!config || !config.telegram.enabled) {
+    closeWaitingTab(waitingTab);
     say(translate('alerts.telegram.unavailable'), 'bad');
     return;
   }
@@ -562,11 +585,13 @@ async function linkTelegram() {
     await putDevice();
     if (state.telegram) {
       state.linking = false;
+      closeWaitingTab(waitingTab);
       return;
     }
     response = await api('POST', `/telegram/link?device=${encodeURIComponent(deviceId())}`);
   } catch (error) {
     state.linking = false;
+    closeWaitingTab(waitingTab);
     if (!wanted()) {
       await api('DELETE', `/devices/${deviceId()}`).catch(() => {});
     }
@@ -579,10 +604,17 @@ async function linkTelegram() {
   linkStarted = Date.now();
   startLinkPoll();
   say(translate('alerts.telegram.pending'));
-  // After awaits a popup blocker may refuse this; the panel also shows the link.
-  if (state.linkUrl) {
-    window.open(state.linkUrl, '_blank', 'noopener');
+  if (!state.linkUrl) {
+    closeWaitingTab(waitingTab);
+    return;
   }
+  if (waitingTab && !waitingTab.closed) {
+    waitingTab.location.href = state.linkUrl;
+    return;
+  }
+  // No waiting tab: try once more. A popup blocker may refuse this; the panel
+  // shows an "Open Telegram" button with the same link either way.
+  window.open(state.linkUrl, '_blank', 'noopener');
 }
 
 // Unlinks Telegram. The chat keeps its own settings on the server side.
@@ -1030,7 +1062,15 @@ function onClick(event) {
     return;
   }
   switch (actionButton.dataset.act) {
-    case 'link': run(linkTelegram); break;
+    case 'link': {
+      if (busy) {
+        break;
+      }
+      // Opened here, inside the tap itself, so the browser allows it.
+      const waitingTab = openWaitingTab();
+      run(() => linkTelegram(waitingTab));
+      break;
+    }
     case 'unlink': run(unlinkTelegram); break;
     case 'check': run(checkTelegram); break;
     case 'test': run(sendTest); break;
