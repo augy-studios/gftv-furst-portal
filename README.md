@@ -81,6 +81,18 @@ Check: Table editor lists the three tables. The site works before this step
 too (it just shows no recent updates), and the daily cron sends a staff alert
 until the tables exist.
 
+If the Vercel logs still say `could not read the change log (is migration 001
+run?): PGRST205` after the tables exist, Supabase's API has not noticed the new
+tables yet. Run this once in the SQL editor, and the next request finds them:
+
+```sql
+notify pgrst, 'reload schema';
+```
+
+Do the same after any later migration. The tables stay empty until the first
+daily cron run (09:00 SGT), which records every con as its starting point;
+changes show from the run after that.
+
 ### 3. Vercel project
 
 1. New Project, import `augy-studios/gftv-furst-portal`.
