@@ -23,14 +23,19 @@ import {
   isCalledOff, safeUrl, formatRange,
 } from './format.js';
 import {
-  renderList, conCard, createCountryPicker, syncFollowButtons,
+  renderList, conCard, createCountryPicker, syncFollowButtons, DEFAULT_PAGE_SIZE,
 } from './list.js';
 import { renderCalendar, setCalendarMonth } from './calendar.js';
 import { openCon, closeCon, refreshCon } from './detail.js';
 
 const VIEW_KEY = 'gftv-furst.view';
-const PAGE_SIZE = 60;
 const SEARCH_DELAY = 150;
+
+// Space in pixels left between the sticky header and the result count line
+// after a page change. It is a little less than the gap between toolbar rows,
+// so no part of the row above the count shows under the header.
+const PAGE_SCROLL_ROOM = 12;
+
 const CON_PATH = /^\/con\/([^/]+)\/?$/;
 const CON_ID = /^[0-9]{4}-[a-z0-9]{10}(-[a-z0-9]{1,8})?$/;
 // Statuses shown as filter chips, in the order that is most useful to someone
@@ -46,7 +51,7 @@ const state = {
   statuses: new Set(),
   followingOnly: false,
   view: 'list',
-  shown: PAGE_SIZE,
+  page: 1,
   updatesShown: UPDATES_STEP,
 };
 
@@ -372,7 +377,7 @@ function renderEmpty(container) {
     const allYearsButton = createElement('button', { class: 'btn btn-small', type: 'button', text: translate('browse.search-all-years') });
     allYearsButton.addEventListener('click', () => {
       state.year = 'all';
-      state.shown = PAGE_SIZE;
+      state.page = 1;
       render();
     });
     row.append(allYearsButton);
@@ -386,6 +391,36 @@ function renderEmpty(container) {
   container.replaceChildren(box);
 }
 
+// Scroll so the last toolbar row (the "Following only" chip and the result
+// count, "351 furcons, showing 21 to 40") sits just under the sticky header,
+// with the list right after it. scrollIntoView is not used because the page's
+// scroll-padding-top is taller than the header, which would leave the header
+// cutting through the count line.
+function scrollToResultCount() {
+  const countRow = elementById('resultCount').parentElement;
+  const header = document.querySelector('.site-header');
+  let headerHeight = 0;
+  if (header) {
+    headerHeight = header.offsetHeight;
+  }
+  const distance = countRow.getBoundingClientRect().top - headerHeight - PAGE_SCROLL_ROOM;
+  window.scrollBy(0, distance);
+}
+
+// Go to another page of the list. The view scrolls back to the result count
+// at the top of the list and keyboard focus moves to the first card on the
+// new page, so both sighted and screen reader users start reading the new
+// page from its top.
+function showPage(pageNumber) {
+  state.page = pageNumber;
+  renderBrowse();
+  scrollToResultCount();
+  const firstCard = elementById('listView').querySelector('.con-card .con-main');
+  if (firstCard) {
+    firstCard.focus({ preventScroll: true });
+  }
+}
+
 // Draw the browse section: result count, country picker, and the list or the
 // calendar depending on the chosen view.
 function renderBrowse() {
@@ -395,7 +430,8 @@ function renderBrowse() {
   }
   elementById('browseError').classList.add('hidden');
   const cons = filtered();
-  elementById('resultCount').textContent = translate('browse.count', { count: cons.length });
+  const resultCount = elementById('resultCount');
+  resultCount.textContent = translate('browse.count', { count: cons.length });
   buildCountryOptions();
   syncToolbarState();
 
@@ -404,23 +440,24 @@ function renderBrowse() {
     if (!cons.length) {
       renderEmpty(container);
     } else {
-      renderList(container, cons, {
+      const pageInfo = renderList(container, cons, {
         today,
-        limit: state.shown,
+        page: state.page,
+        pageSize: DEFAULT_PAGE_SIZE,
         order: listOrder(),
         onOpen: openFromUi,
-        onMore: () => {
-          // Focus the first newly shown card so keyboard users continue from there.
-          const previousCount = state.shown;
-          state.shown += PAGE_SIZE;
-          renderBrowse();
-          const cards = elementById('listView').querySelectorAll('.con-card .con-main');
-          const target = cards[previousCount];
-          if (target) {
-            target.focus();
-          }
-        },
+        onPage: showPage,
       });
+      // renderList keeps the page inside the real range (the list can shrink
+      // when data reloads or a con is unfollowed), so remember what it drew.
+      state.page = pageInfo.page;
+      if (pageInfo.pageCount > 1) {
+        resultCount.textContent = translate('browse.count-range', {
+          count: pageInfo.total,
+          from: pageInfo.firstPosition,
+          to: pageInfo.lastPosition,
+        });
+      }
     }
   } else {
     renderCalendar(elementById('calendarView'), cons, { today, onOpen: openFromUi });
@@ -660,7 +697,7 @@ function clearFilters() {
   state.country = 'all';
   state.statuses.clear();
   state.followingOnly = false;
-  state.shown = PAGE_SIZE;
+  state.page = 1;
   render();
 }
 
@@ -674,7 +711,7 @@ function wireSearch() {
   const input = elementById('searchInput');
   const applySearch = () => {
     state.query = input.value.trim();
-    state.shown = PAGE_SIZE;
+    state.page = 1;
     render();
   };
   input.addEventListener('input', () => {
@@ -706,14 +743,14 @@ function wireToolbar() {
   countryPicker = createCountryPicker(elementById('countryPicker'), {
     onChange: (value) => {
       state.country = value;
-      state.shown = PAGE_SIZE;
+      state.page = 1;
       render();
     },
   });
 
   elementById('yearSelect').addEventListener('change', (event) => {
     state.year = event.target.value;
-    state.shown = PAGE_SIZE;
+    state.page = 1;
     // A specific year opens the calendar on its first month with something in it.
     if (/^\d{4}$/.test(state.year)) {
       const year = Number(state.year);
@@ -740,13 +777,13 @@ function wireToolbar() {
     } else {
       state.statuses.add(slug);
     }
-    state.shown = PAGE_SIZE;
+    state.page = 1;
     render();
   });
 
   elementById('followingOnly').addEventListener('click', () => {
     state.followingOnly = !state.followingOnly;
-    state.shown = PAGE_SIZE;
+    state.page = 1;
     render();
   });
   elementById('clearFilters').addEventListener('click', clearFilters);

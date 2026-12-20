@@ -157,6 +157,49 @@ html { scroll-padding-top: 7rem; scroll-padding-bottom: 4rem; }
 
 .show-more-row { display: flex; justify-content: center; margin-top: 1rem; }
 
+/* Page controls under the browse list: Previous, page numbers, Next, and a
+   "Page 2 of 18" line under them. */
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 1.5rem;
+}
+.pager-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pager-number {
+  justify-content: center;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0.25rem 0.6rem;
+  font-variant-numeric: tabular-nums;
+}
+.pager-gap {
+  min-width: 1.5rem;
+  text-align: center;
+  color: var(--text-muted-strong);
+}
+.pager-step { min-height: 40px; }
+.pager-step:disabled:hover { background: var(--surface-active); border-color: var(--border); }
+.pager-step:disabled:active { transform: none; }
+.pager-status {
+  flex-basis: 100%;
+  margin: 0;
+  text-align: center;
+  font-size: 0.875rem;
+  color: var(--text-muted-strong);
+}
+
 .empty-state { padding: 1.5rem; text-align: center; color: var(--text-muted); }
 .empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; margin-top: 0.75rem; }
 
@@ -387,6 +430,32 @@ html { scroll-padding-top: 7rem; scroll-padding-bottom: 4rem; }
   .con-card { grid-template-columns: minmax(0, 1fr) auto; }
   .con-main { grid-column: 1 / -1; }
   .con-badges { justify-content: flex-start; }
+}
+
+/* On wide screens Previous, the numbers and Next share one centred row. The
+   numbers keep room for the most buttons they can show (--pager-slots, set by
+   list.js), so the row is as wide on every page and Previous and Next do not
+   move. Each slot is a 40px button plus the 0.25rem gap between buttons. */
+@media (min-width: 481px) {
+  .pager-numbers {
+    min-width: calc(var(--pager-slots, 7) * 40px + (var(--pager-slots, 7) - 1) * 0.25rem);
+  }
+}
+
+/* Forced colours (Windows High Contrast) drop the filled background that marks
+   the current page chip, so mark it with a thick Highlight border and an
+   underline instead. */
+@media (forced-colors: active) {
+  .pager-number[aria-current="page"] {
+    border: 2px solid Highlight;
+    text-decoration: underline;
+  }
+}
+
+@media (max-width: 480px) {
+  .pager-step { flex: 1 1 0; }
+  .pager-numbers { order: 1; flex-basis: 100%; }
+  .pager-status { order: 2; }
 }
 
 @media (max-width: 480px) {

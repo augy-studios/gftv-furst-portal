@@ -24,7 +24,8 @@ Change them on both together.
 | `app.js` | Entry point of the home page: filters, search, views, routing, wiring everything below. |
 | `data.js` | Loads `/api/furcons`, keeps the last good copy in localStorage for offline use. |
 | `format.js` | Dates (Singapore conventions, `en-SG` and `zh-SG`), countdowns, status names, country names. |
-| `list.js`, `calendar.js`, `detail.js` | The list view, the month calendar, and a con's details dialog (with `.ics` download and share). |
+| `list.js`, `calendar.js`, `detail.js` | The list view (20 cons a page, with Previous, page numbers and Next under it), the month calendar, and a con's details dialog (with `.ics` download and share). |
+| `pages.js` | Page arithmetic for the browse list: page count, which cons a page shows, which page numbers to draw. Pure, tested in `tests/pages.test.js`. |
 | `follows.js` | The cons this browser follows (localStorage, up to 200). |
 | `alerts.js` | The notifications panel: web push, what to send, Telegram linking, test, turn off. |
 | `tour.js` | The first-visit page tour (`docs/page-tour-spec.md`). |

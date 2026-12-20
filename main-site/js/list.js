@@ -1,6 +1,7 @@
-// The convention list: one card per con, grouped under month headings, plus the
-// pieces the calendar and detail view reuse (the follow button, the link button,
-// the status badge) and the country picker used by the browse toolbar.
+// The convention list: one page of cards at a time, grouped under month
+// headings, with page controls under them. Also the pieces the calendar and
+// detail view reuse (the follow button, the link button, the status badge) and
+// the country picker used by the browse toolbar.
 //
 // Cards are built with the DOM, never with markup strings that hold sheet text:
 // con names and notes come from a Google Sheet that people edit.
@@ -13,6 +14,10 @@ import {
   countryName, localToday, safeUrl, safeCountry, fold, isCalledOff,
 } from './format.js';
 import { isFollowing, toggleFollow, FOLLOW_LIMIT } from './follows.js';
+import { pageCountFor, clampPage, pageRange, pageNumbersToShow } from './pages.js';
+
+// How many cons one page of the list shows when the caller does not say.
+export const DEFAULT_PAGE_SIZE = 20;
 
 // ---------------------------------------------------------------------------
 // Small building blocks
@@ -246,9 +251,12 @@ function groupKey(con) {
   return 'tba';
 }
 
-// Draw the cons grouped under month headings.
-// options: { today, locale, limit, order: 'asc'|'desc', onOpen, onMore }
-// limit caps how many cards are drawn; a "Show more" button calls onMore().
+// Draw one page of cons grouped under month headings, with page controls under
+// them when there is more than one page.
+// options: { today, locale, order: 'asc'|'desc', page, pageSize, onOpen, onPage }
+// page counts from 1 and is kept inside the real page range. onPage(pageNumber)
+// is called when a page button is pressed. Returns
+// { page, pageCount, firstPosition, lastPosition, total }.
 export function renderList(container, cons, options = {}) {
   const locale = localeFrom(options);
   const today = todayFrom(options);
@@ -256,12 +264,15 @@ export function renderList(container, cons, options = {}) {
   if (options.order === 'desc') {
     direction = -1;
   }
-  let limit = 60;
-  if (options.limit) {
-    limit = options.limit;
+  let pageSize = DEFAULT_PAGE_SIZE;
+  if (options.pageSize) {
+    pageSize = options.pageSize;
   }
   const sorted = cons.slice().sort((first, second) => conSort(first, second, direction));
-  const shown = sorted.slice(0, limit);
+  const pageCount = pageCountFor(sorted.length, pageSize);
+  const page = clampPage(options.page, pageCount);
+  const { firstPosition, lastPosition } = pageRange(page, pageSize, sorted.length);
+  const shown = sorted.slice(firstPosition - 1, lastPosition);
 
   const groups = [];
   const byKey = new Map();
@@ -289,22 +300,105 @@ export function renderList(container, cons, options = {}) {
     fragment.append(createElement('section', { class: 'month-group' }, [heading, list]));
   }
 
-  const remaining = sorted.length - shown.length;
-  if (remaining > 0) {
-    const more = createElement('button', {
-      class: 'btn show-more',
-      type: 'button',
-      text: translate('browse.show-more', { count: remaining }),
-    });
-    more.addEventListener('click', () => {
-      if (options.onMore) {
-        options.onMore();
-      }
-    });
-    fragment.append(createElement('div', { class: 'show-more-row' }, [more]));
+  if (pageCount > 1) {
+    fragment.append(pageControls(page, pageCount, options.onPage));
   }
   container.replaceChildren(fragment);
-  return { shown: shown.length, total: sorted.length };
+  return { page, pageCount, firstPosition, lastPosition, total: sorted.length };
+}
+
+// ---------------------------------------------------------------------------
+// Page controls
+//
+// A nav landmark holding Previous, the page numbers and Next. The current page
+// is marked with aria-current="page". Previous and Next are kept on the first
+// and last page but disabled, and on wide screens the row of page numbers keeps
+// room for the most buttons it can hold, so Previous and Next stay in place
+// from page to page instead of jumping around.
+// ---------------------------------------------------------------------------
+
+// The most items the row of page numbers can hold: the first and last page,
+// the current page with one neighbour on each side, and two "..." gaps.
+const MOST_PAGE_ITEMS = 7;
+
+// One Previous or Next button. `pageNumber` is the page it goes to.
+function stepButton({ labelKey, iconName, iconFirst, pageNumber, disabled, onPage }) {
+  const button = createElement('button', {
+    class: 'btn btn-small pager-step',
+    type: 'button',
+    disabled,
+  });
+  const label = createElement('span', { class: 'pager-step-label', text: translate(labelKey) });
+  if (iconFirst) {
+    button.append(iconNode(iconName), label);
+  } else {
+    button.append(label, iconNode(iconName));
+  }
+  button.addEventListener('click', () => {
+    if (onPage) {
+      onPage(pageNumber);
+    }
+  });
+  return button;
+}
+
+// One numbered page button, or the marker for a run of left-out pages.
+function pageItem(item, currentPage, onPage) {
+  if (item === 'gap') {
+    return createElement('li', { class: 'pager-gap', 'aria-hidden': 'true', text: '...' });
+  }
+  const isCurrent = item === currentPage;
+  let className = 'chip pager-number';
+  if (isCurrent) {
+    className = 'chip pager-number active';
+  }
+  const button = createElement('button', {
+    class: className,
+    type: 'button',
+    text: String(item),
+    'aria-label': translate('pager.page', { page: item }),
+  });
+  if (isCurrent) {
+    button.setAttribute('aria-current', 'page');
+  }
+  button.addEventListener('click', () => {
+    if (!isCurrent && onPage) {
+      onPage(item);
+    }
+  });
+  return createElement('li', {}, [button]);
+}
+
+// The whole page control for page `currentPage` of `pageCount`.
+function pageControls(currentPage, pageCount, onPage) {
+  const previousButton = stepButton({
+    labelKey: 'pager.previous',
+    iconName: 'chevron-left',
+    iconFirst: true,
+    pageNumber: currentPage - 1,
+    disabled: currentPage <= 1,
+    onPage,
+  });
+  const nextButton = stepButton({
+    labelKey: 'pager.next',
+    iconName: 'chevron-right',
+    iconFirst: false,
+    pageNumber: currentPage + 1,
+    disabled: currentPage >= pageCount,
+    onPage,
+  });
+  const numberList = createElement('ul', { class: 'pager-numbers' },
+    pageNumbersToShow(currentPage, pageCount).map((item) => pageItem(item, currentPage, onPage)));
+  // The style sheet reserves this many button widths for the numbers, so the
+  // row is as wide on every page.
+  numberList.style.setProperty('--pager-slots', String(Math.min(pageCount, MOST_PAGE_ITEMS)));
+  const status = createElement('p', {
+    class: 'pager-status',
+    text: translate('pager.status', { page: currentPage, pages: pageCount }),
+  });
+  return createElement('nav', { class: 'pager', 'aria-label': translate('pager.label') }, [
+    previousButton, numberList, nextButton, status,
+  ]);
 }
 
 // ---------------------------------------------------------------------------
