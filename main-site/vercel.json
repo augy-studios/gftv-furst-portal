@@ -23,7 +23,7 @@
     "rewrites": [
         {
             "source": "/con/:id",
-            "destination": "/index.html"
+            "destination": "/"
         },
         {
             "source": "/api/calendar.ics",
