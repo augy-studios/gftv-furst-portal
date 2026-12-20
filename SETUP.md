@@ -32,16 +32,15 @@ Furry convention dates, status and links worldwide, with a Monday digest and ale
 ## 3. Description (`/setdescription`)
 
 The "What can this bot do?" text people see in an empty chat, before they
-press **Start**. Up to 512 characters (this one is 440). Paste it as one
+press **Start**. Up to 512 characters (this one is 408). Paste it as one
 message, blank lines included.
 
 ```text
 GFTV FURST, the furry convention status tracker.
 
-See which furcons are on this week, look up any con by name or country, and follow the ones you care about.
+See which furcons are on this week, find any con by typing its name, country or year, and follow the ones you care about.
 
 /week - furcons this week
-/search - find a con by name, country or year
 /follow - alerts when a con's status or dates change, and reminders before it starts
 /digest - every Monday, the furcons of the coming week, in English, or English and 华文
 
@@ -71,7 +70,6 @@ BotFather, send this as one message:
 ```text
 start - Welcome and how to get started
 week - Furcons this week
-search - Find a furcon by name or country
 follow - Follow a furcon
 unfollow - Stop following a furcon
 following - Furcons you follow
@@ -87,6 +85,9 @@ unlink - Unlink from the website
 stop - Delete your data from the bot
 help - All commands
 ```
+
+There is no search command to list: typing a con's name, country or year
+(with no `/` in front) searches. `/search` still works if someone types it.
 
 `/chatid` is left out on purpose. It is only for staff, to find a chat's id
 for `TELEGRAM_STAFF_CHAT_ID`, and still works when typed.

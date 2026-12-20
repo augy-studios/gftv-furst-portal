@@ -56,7 +56,6 @@ async function callTelegram(method, payload) {
 const commands = [
   ['start', 'Welcome and how to get started'],
   ['week', 'Furcons this week'],
-  ['search', 'Find a furcon by name or country'],
   ['follow', 'Follow a furcon'],
   ['unfollow', 'Stop following a furcon'],
   ['following', 'Furcons you follow'],

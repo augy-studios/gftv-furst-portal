@@ -326,7 +326,7 @@ takes one or more chats separated by commas:
 **How people subscribe.** From the site: the bell, then **Also send to
 Telegram**, opens the bot with a one-time code that links that chat to the
 browser's choices (the chat then follows whatever is chosen on the site).
-Or straight in the bot, with no site visit: `/start`, `/week`, `/search`, `/follow`,
+Or straight in the bot, with no site visit: `/start`, `/week`, `/follow`,
 `/unfollow`, `/following`, `/digest`, `/bilingual`, `/changes`, `/reminders`,
 `/new`, `/regions`, `/settings`, `/language`, `/unlink`, `/stop`, `/help`.
 Typing a con's name without a command searches for it.

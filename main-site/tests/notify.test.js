@@ -254,6 +254,15 @@ test('webhook: /search then follow by button, /follow, /unfollow, /following', a
   assert.match(sent.at(-1).rich.fallback, /Furs Upon Malaysia \(2026\)/);
 });
 
+test('webhook: typing a name with no command searches, just like /search', async () => {
+  const { deps, sent } = fakeDeps([PATAS, FUM]);
+  await handleUpdate(updateWithText('malaysia'), deps);
+  const found = sent.at(-1);
+  assert.equal(found.kind, 'rich');
+  assert.match(found.rich.fallback, /Furs Upon Malaysia/);
+  assert.equal(found.extra.reply_markup.inline_keyboard[0][0].callback_data, `f:${FUM.id}`);
+});
+
 test('webhook: /follow with several matches shows choices instead of guessing', async () => {
   const { deps, sent } = fakeDeps([PATAS, { ...FUM, name: 'Patas Two', id: '2026-q1q1q1q1q1' }]);
   await handleUpdate(updateWithText('/follow pat'), deps);
@@ -308,13 +317,14 @@ test('webhook: /start <token> links the chat to the device; linked chats cannot 
   assert.equal(await deps.chats.get('7'), null);
 });
 
-test('webhook: /start and /help list every command, /start included, /chatid not', async () => {
+test('webhook: /start and /help list every command, /start included, /chatid and /search not', async () => {
   const { deps, sent } = fakeDeps([PATAS, FUM]);
   await handleUpdate({ message: { chat: { id: 77, type: 'private' }, text: '/help' } }, deps);
   const helpText = JSON.stringify(sent[sent.length - 1]);
   assert.match(helpText, /\/start/);
   assert.match(helpText, /\/week/);
   assert.doesNotMatch(helpText, /\/chatid/);
+  assert.doesNotMatch(helpText, /\/search/);
   await handleUpdate({ message: { chat: { id: 77, type: 'private' }, text: '/start' } }, deps);
   assert.match(JSON.stringify(sent[sent.length - 1]), /\/start/);
 });
