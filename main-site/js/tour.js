@@ -523,7 +523,7 @@ export function mountTourReplay(container) {
   }
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = 'btn btn-quiet btn-small';
+  button.className = 'link-button';
   button.setAttribute('data-tour-replay', '');
   button.textContent = translate('tour.replay');
   container.appendChild(button);

@@ -891,7 +891,22 @@ button.text-link { padding: 0; }
   color: var(--text-light);
 }
 .site-footer a { font-weight: 600; }
-.site-footer nav { display: flex; justify-content: center; flex-wrap: wrap; gap: 0.25rem 1rem; margin-bottom: 0.4rem; }
+.site-footer nav { display: flex; justify-content: center; align-items: baseline; flex-wrap: wrap; gap: 0.25rem 1rem; margin-bottom: 0.4rem; }
+
+/* A button that reads as a link, for actions that sit among links (the
+   footer's "Show me around"): same size, weight and colour as the links. */
+.link-button {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  line-height: inherit;
+  color: var(--link);
+  cursor: pointer;
+}
 
 /* Small utilities, so markup needs no style attributes (the CSP refuses them). */
 .u-mt-05 { margin-top: 0.5rem; }

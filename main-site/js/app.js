@@ -35,6 +35,7 @@ const SEARCH_DELAY = 150;
 // after a page change. It is a little less than the gap between toolbar rows,
 // so no part of the row above the count shows under the header.
 const PAGE_SCROLL_ROOM = 12;
+const NO_BREAK_SPACE = '\u00a0';
 
 const CON_PATH = /^\/con\/([^/]+)\/?$/;
 const CON_ID = /^[0-9]{4}-[a-z0-9]{10}(-[a-z0-9]{1,8})?$/;
@@ -636,7 +637,10 @@ function renderFooter(data) {
       } catch {
         text = when.toLocaleString();
       }
-      elementById('lastUpdated').textContent = translate('footer.updated', { time: text });
+      // No-break spaces keep the date and time together, so "pm" is never
+      // left alone on the next line of the footer.
+      const unbrokenText = text.replace(/ /g, NO_BREAK_SPACE);
+      elementById('lastUpdated').textContent = translate('footer.updated', { time: unbrokenText });
     }
   }
   const banner = elementById('offlineBanner');
