@@ -39,7 +39,7 @@ const SEARCH_LIMIT = 8;
 const FOLLOWING_LIMIT = 20;
 const BUTTON_NAME_LENGTH = 40;
 const COMMANDS = ['start', 'help', 'week', 'search', 'follow', 'unfollow', 'following', 'digest', 'changes', 'reminders', 'new', 'bilingual', 'regions', 'settings', 'language', 'unlink', 'stop', 'chatid'];
-const HIDDEN_FROM_HELP = ['start', 'chatid'];
+const HIDDEN_FROM_HELP = ['chatid'];
 const TOGGLES = { digest: 'digest', changes: 'changes', reminders: 'reminders', new: 'newCons', bilingual: 'digestBilingual' };
 const LANGUAGE_MAP = { zh: 'zh', ms: 'ms', ta: 'ta', tl: 'tl', fil: 'tl', id: 'id', in: 'id', en: 'en' };
 

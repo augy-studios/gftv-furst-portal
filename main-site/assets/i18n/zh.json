@@ -382,6 +382,7 @@
   "bot.start.bad-token": "此链接已过期或已被使用。请在网站的通知面板重新生成一个。",
   "bot.help.title": "GFTV FURST 机器人",
   "bot.help.intro": "关注兽展，接收星期一摘要，并查看本周有哪些兽展。",
+  "bot.help.start": "欢迎与入门",
   "bot.help.help": "显示此清单",
   "bot.help.week": "本周兽展",
   "bot.help.search": "按名称、国家或年份查找兽展",

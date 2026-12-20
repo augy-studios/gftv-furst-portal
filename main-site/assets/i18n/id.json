@@ -382,6 +382,7 @@
   "bot.start.bad-token": "Tautan itu sudah kedaluwarsa atau sudah dipakai. Buat yang baru dari panel Notifikasi di situs web.",
   "bot.help.title": "Bot GFTV FURST",
   "bot.help.intro": "Ikuti furcon, terima rangkuman Senin, dan lihat apa yang berlangsung minggu ini.",
+  "bot.help.start": "Sambutan dan cara memulai",
   "bot.help.help": "Tampilkan daftar ini",
   "bot.help.week": "Furcon minggu ini",
   "bot.help.search": "Cari furcon berdasarkan nama, negara, atau tahun",

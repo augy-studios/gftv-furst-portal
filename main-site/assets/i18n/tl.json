@@ -382,6 +382,7 @@
   "bot.start.bad-token": "Nag-expire na o nagamit na ang link na iyon. Gumawa ng bago mula sa panel ng Mga abiso sa website.",
   "bot.help.title": "GFTV FURST bot",
   "bot.help.intro": "Subaybayan ang mga furcon, tumanggap ng digest tuwing Lunes, at tingnan kung ano ang nagaganap ngayong linggo.",
+  "bot.help.start": "Pagbati at paano magsimula",
   "bot.help.help": "Ipakita ang listahang ito",
   "bot.help.week": "Mga furcon ngayong linggo",
   "bot.help.search": "Maghanap ng furcon ayon sa pangalan, bansa o taon",

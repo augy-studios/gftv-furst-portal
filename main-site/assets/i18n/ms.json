@@ -382,6 +382,7 @@
   "bot.start.bad-token": "Pautan itu telah tamat tempoh atau sudah digunakan. Buat yang baharu daripada panel Pemberitahuan di laman web.",
   "bot.help.title": "Bot GFTV FURST",
   "bot.help.intro": "Ikuti furcon, dapatkan ringkasan Isnin, dan lihat apa yang berlangsung minggu ini.",
+  "bot.help.start": "Selamat datang dan cara bermula",
   "bot.help.help": "Tunjukkan senarai ini",
   "bot.help.week": "Furcon minggu ini",
   "bot.help.search": "Cari furcon mengikut nama, negara atau tahun",

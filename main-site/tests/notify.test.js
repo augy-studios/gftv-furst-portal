@@ -308,6 +308,17 @@ test('webhook: /start <token> links the chat to the device; linked chats cannot 
   assert.equal(await deps.chats.get('7'), null);
 });
 
+test('webhook: /start and /help list every command, /start included, /chatid not', async () => {
+  const { deps, sent } = fakeDeps([PATAS, FUM]);
+  await handleUpdate({ message: { chat: { id: 77, type: 'private' }, text: '/help' } }, deps);
+  const helpText = JSON.stringify(sent[sent.length - 1]);
+  assert.match(helpText, /\/start/);
+  assert.match(helpText, /\/week/);
+  assert.doesNotMatch(helpText, /\/chatid/);
+  await handleUpdate({ message: { chat: { id: 77, type: 'private' }, text: '/start' } }, deps);
+  assert.match(JSON.stringify(sent[sent.length - 1]), /\/start/);
+});
+
 test('webhook: groups only answer /chatid; other updates are ignored quietly', async () => {
   const { deps, sent } = fakeDeps([PATAS]);
   await handleUpdate({ message: { chat: { id: -100, type: 'supergroup' }, text: '/week' } }, deps);

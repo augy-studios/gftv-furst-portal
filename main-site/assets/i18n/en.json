@@ -382,6 +382,7 @@
   "bot.start.bad-token": "That link has expired or was already used. Make a new one from the Alerts panel on the website.",
   "bot.help.title": "GFTV FURST bot",
   "bot.help.intro": "Follow furcons, get a Monday digest, and see what is on this week.",
+  "bot.help.start": "Welcome and how to get started",
   "bot.help.help": "Show this list",
   "bot.help.week": "Furcons this week",
   "bot.help.search": "Find a furcon by name, country or year",
