@@ -61,6 +61,8 @@ export function route(name, handler) {
 // Method, origin and content type, in one call at the top of a route.
 // Returns true when the request has been answered and the route should stop.
 // DELETE carries no body, so it needs the Origin check but not a content type.
+// The same goes for a POST with an empty body (the Telegram link button and the
+// test button send none): the browser sets no content type for those.
 export function guard(request, response, methods) {
   if (!methods.includes(request.method)) {
     response.setHeader('Allow', methods.join(', '));
@@ -79,12 +81,29 @@ export function guard(request, response, methods) {
   if (request.method === 'DELETE') {
     return false;
   }
+  if (hasNoBody(request)) {
+    return false;
+  }
   let contentType = request.headers['content-type'];
   if (!contentType) {
     contentType = '';
   }
   if (!String(contentType).toLowerCase().startsWith('application/json')) {
     fail(response, 415, 'bad_content_type');
+    return true;
+  }
+  return false;
+}
+
+// True when the request carries no body: Content-Length is 0, or there is no
+// Content-Length and no chunked Transfer-Encoding either.
+function hasNoBody(request) {
+  const contentLength = request.headers['content-length'];
+  const transferEncoding = request.headers['transfer-encoding'];
+  if (contentLength === '0') {
+    return true;
+  }
+  if (contentLength === undefined && transferEncoding === undefined) {
     return true;
   }
   return false;

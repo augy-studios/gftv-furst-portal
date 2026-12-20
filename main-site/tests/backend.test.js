@@ -772,3 +772,43 @@ test('origin guard: both the main and the staging address may change things, oth
   assert.equal(refused.stopped, true);
   assert.equal(refused.statusCode, 403);
 });
+
+test('origin guard: a POST with no body needs no content type, one with a body does', async () => {
+  const { guard } = await import('../api/_lib/http.js');
+  // A stand-in for Vercel's response object that records the status sent.
+  function fakeResponse() {
+    const recorded = { statusCode: 0, headers: {} };
+    recorded.setHeader = (name, value) => {
+      recorded.headers[name] = value;
+    };
+    recorded.getHeader = (name) => recorded.headers[name];
+    recorded.status = (code) => {
+      recorded.statusCode = code;
+      return recorded;
+    };
+    recorded.json = () => recorded;
+    recorded.end = () => recorded;
+    recorded.send = () => recorded;
+    return recorded;
+  }
+  function postWith(headers) {
+    const response = fakeResponse();
+    const allHeaders = { origin: 'https://furst.globalfurry.tv', ...headers };
+    const stopped = guard({ method: 'POST', headers: allHeaders }, response, ['POST']);
+    return { stopped, statusCode: response.statusCode };
+  }
+  // What Firefox sent for the Telegram link button: Content-Length 0 and no content type.
+  assert.equal(postWith({ 'content-length': '0' }).stopped, false);
+  assert.equal(postWith({}).stopped, false);
+  const withBody = postWith({ 'content-length': '12', 'content-type': 'text/plain' });
+  assert.equal(withBody.stopped, true);
+  assert.equal(withBody.statusCode, 415);
+  const chunked = postWith({ 'transfer-encoding': 'chunked' });
+  assert.equal(chunked.stopped, true);
+  assert.equal(chunked.statusCode, 415);
+  assert.equal(postWith({ 'content-length': '2', 'content-type': 'application/json' }).stopped, false);
+  // Another site still may not post, body or not.
+  const foreign = fakeResponse();
+  guard({ method: 'POST', headers: { origin: 'https://example.com', 'content-length': '0' } }, foreign, ['POST']);
+  assert.equal(foreign.statusCode, 403);
+});
