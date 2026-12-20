@@ -83,12 +83,22 @@ lives in `api/_lib/`.
 
 ## Telegram bot commands
 
-`/start`, `/help`, `/week`, `/search <name>`, `/follow <name>`,
-`/unfollow <name>`, `/following`, `/digest on|off`, `/bilingual on|off`,
-`/changes on|off`, `/reminders on|off`, `/new on|off`,
-`/regions <country codes>|all`, `/settings`, `/language <code>`, `/unlink`,
-`/stop`, and `/chatid` (for setting up staff alerts). A chat linked from the
-site follows the choices made on the site; `/unlink` lets it manage its own.
+`/start`, `/help`, `/week`, `/follow`, `/unfollow`, `/following`, `/digest`,
+`/bilingual`, `/changes`, `/reminders`, `/new`, `/regions`, `/settings`,
+`/language`, `/unlink`, `/stop`, and `/chatid` (for setting up staff alerts).
+Typing a con's name with no command searches (`/search <name>` does the same).
+
+A command that takes a value answers with buttons when sent alone: On and Off
+for the on/off commands, a button per country for `/regions`, a button per
+language for `/language`, the soonest cons for `/follow`, and the followed cons
+for `/unfollow`. A tap changes the setting and edits that message in place.
+Typing the value is still a shortcut: `/digest off`, `/regions sg my`,
+`/regions all`, `/language zh`, `/follow <name>`, `/unfollow <name>`.
+The buttons send `set:<command>:on|off`, `reg:<code>` or `reg:all`,
+`lang:<code>`, `f:<con id>` and `u:<con id>` (see `api/telegram/webhook.js`).
+
+A chat linked from the site follows the choices made on the site; its
+commands and buttons say so and suggest `/unlink`, which lets it manage its own.
 `scripts/telegram-setup.mjs` registers the webhook and the command menu.
 
 ## Offline

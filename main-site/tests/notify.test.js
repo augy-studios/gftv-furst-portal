@@ -285,8 +285,9 @@ test('webhook: toggles, regions, bilingual, language, week', async () => {
   assert.deepEqual(chat.prefs.newRegions, ['sg', 'my']);
   await handleUpdate(updateWithText('/regions all'), deps);
   assert.deepEqual((await deps.chats.get('7')).prefs.digestRegions, []);
+  // Something that is not country codes shows the country buttons instead.
   await handleUpdate(updateWithText('/regions sing'), deps);
-  assert.match(sent.at(-1).text, /two letter country codes/);
+  assert.equal(sent.at(-1).extra.reply_markup.inline_keyboard[0][0].callback_data, 'reg:all');
   await handleUpdate(updateWithText('/language zh'), deps);
   assert.equal((await deps.chats.get('7')).locale, 'zh');
   await handleUpdate(updateWithText('/language en'), deps);
@@ -310,6 +311,258 @@ test('webhook: toggles, regions, bilingual, language, week', async () => {
   // sorted by start date then name, so Furs Upon Malaysia comes before Patas
   assert.equal(sent.at(-1).rich.markdown, digestHouse([FUM, PATAS]).markdown);
   assert.ok(sent.at(-1).rich.markdown.startsWith('# Furcons this weekend\n## 本周末的兽展'));
+});
+
+// A tap on an inline button in chat 7, on the message with id `messageId`.
+const tapButton = (data, messageId = 21) => ({
+  callback_query: { id: `tap-${data}`, data, from: { language_code: 'en' }, message: { message_id: messageId, chat: { id: 7, type: 'private' } } },
+});
+
+// A tap on an inline button of a message the bot sent or edited (an entry of
+// sent[]), with that message's text and buttons, as Telegram sends them.
+const tapOn = (data, shown, messageId = 21) => {
+  const update = tapButton(data, messageId);
+  let text = shown.text;
+  let replyMarkup = undefined;
+  if (shown.kind === 'call') {
+    text = shown.payload.text;
+    replyMarkup = shown.payload.reply_markup;
+  } else if (shown.extra) {
+    replyMarkup = shown.extra.reply_markup;
+  }
+  update.callback_query.message.text = text;
+  update.callback_query.message.reply_markup = replyMarkup;
+  return update;
+};
+
+// The text of every button in a keyboard, row after row.
+const buttonTexts = (replyMarkup) => replyMarkup.inline_keyboard.flat().map((button) => button.text);
+
+test('webhook: an on/off command alone shows On and Off; a tap switches it and edits the message', async () => {
+  const { deps, sent } = fakeDeps([PATAS, FUM]);
+  await handleUpdate(updateWithText('/digest'), deps);
+  const picker = sent.at(-1);
+  assert.equal(picker.kind, 'text');
+  assert.equal(picker.text, 'Monday digest: on now.');
+  assert.deepEqual(picker.extra.reply_markup.inline_keyboard.flat().map((button) => button.callback_data), ['set:digest:on', 'set:digest:off']);
+  assert.deepEqual(buttonTexts(picker.extra.reply_markup), ['\u2713 On', 'Off']);
+  // A word it does not understand shows the buttons too.
+  await handleUpdate(updateWithText('/new maybe'), deps);
+  assert.equal(sent.at(-1).text, 'New con alerts: off now.');
+  assert.deepEqual(buttonTexts(sent.at(-1).extra.reply_markup), ['On', '\u2713 Off']);
+
+  // A tap works before /start, like typing does.
+  await handleUpdate(tapButton('set:digest:off'), deps);
+  assert.equal((await deps.chats.get('7')).prefs.digest, false);
+  const toast = sent.at(-2);
+  assert.equal(toast.kind, 'answer');
+  assert.equal(toast.text, 'Monday digest is off.');
+  const edit = sent.at(-1);
+  assert.equal(edit.kind, 'call');
+  assert.equal(edit.method, 'editMessageText');
+  assert.equal(edit.payload.message_id, 21);
+  assert.equal(edit.payload.text, 'Monday digest: off now.');
+  assert.deepEqual(buttonTexts(edit.payload.reply_markup), ['On', '\u2713 Off']);
+
+  // Tapping the ticked button again on that message only answers: it already
+  // shows the right state, so there is nothing to redraw.
+  const countBefore = sent.length;
+  await handleUpdate(tapOn('set:digest:off', edit), deps);
+  assert.equal(sent.length, countBefore + 1);
+  assert.equal(sent.at(-1).kind, 'answer');
+
+  // An older message that is out of date is redrawn, even when the tap
+  // changes nothing: here /reminders shows On, then "/reminders off" is
+  // typed, then Off is tapped on the older message.
+  await handleUpdate(updateWithText('/reminders'), deps);
+  const olderMessage = sent.at(-1);
+  assert.deepEqual(buttonTexts(olderMessage.extra.reply_markup), ['\u2713 On', 'Off']);
+  await handleUpdate(updateWithText('/reminders off'), deps);
+  await handleUpdate(tapOn('set:reminders:off', olderMessage, 22), deps);
+  assert.equal(sent.at(-2).text, 'Reminders are off.');
+  assert.equal(sent.at(-1).method, 'editMessageText');
+  assert.equal(sent.at(-1).payload.message_id, 22);
+  assert.match(sent.at(-1).payload.text, /off now\./);
+  assert.deepEqual(buttonTexts(sent.at(-1).payload.reply_markup), ['On', '\u2713 Off']);
+
+  await handleUpdate(tapButton('set:bilingual:off'), deps);
+  assert.equal((await deps.chats.get('7')).prefs.digestBilingual, false);
+  // Typing the value still works.
+  await handleUpdate(updateWithText('/digest on'), deps);
+  assert.equal((await deps.chats.get('7')).prefs.digest, true);
+  assert.equal(sent.at(-1).text, 'Monday digest is on.');
+
+  // Unknown commands and values are ignored.
+  for (const data of ['set:constructor:on', 'set:digest:maybe', 'nope:1', 'set']) {
+    await handleUpdate(tapButton(data), deps);
+    assert.equal(sent.at(-1).kind, 'answer');
+    assert.equal(sent.at(-1).text, '');
+  }
+  assert.equal((await deps.chats.get('7')).prefs.digest, true);
+});
+
+test('webhook: /regions alone shows a button per country with cons to come; taps add and remove', async () => {
+  const pastCon = { ...PATAS, id: '2025-pastpast00', country: 'jp', start_date: '2025-01-01', end_date: '2025-01-02' };
+  const calledOff = { ...PATAS, id: '2026-calledoff0', country: 'au', status: 'Cancelled' };
+  const { deps, sent } = fakeDeps([PATAS, FUM, pastCon, calledOff]);
+  await handleUpdate(updateWithText('/regions'), deps);
+  const picker = sent.at(-1);
+  assert.equal(picker.kind, 'text');
+  assert.match(picker.text, /Digest countries: everywhere/);
+  assert.deepEqual(picker.extra.reply_markup.inline_keyboard, [
+    [{ text: '\u2713 All countries', callback_data: 'reg:all' }],
+    [{ text: 'Brazil', callback_data: 'reg:br' }, { text: 'Malaysia', callback_data: 'reg:my' }],
+  ]);
+
+  await handleUpdate(tapButton('reg:my'), deps);
+  let prefs = (await deps.chats.get('7')).prefs;
+  assert.deepEqual(prefs.digestRegions, ['my']);
+  assert.deepEqual(prefs.newRegions, ['my']);
+  assert.equal(sent.at(-2).text, 'Malaysia added.');
+  const edit = sent.at(-1);
+  assert.equal(edit.kind, 'call');
+  assert.equal(edit.method, 'editMessageText');
+  assert.match(edit.payload.text, /Digest countries: Malaysia\. New con countries: Malaysia\./);
+  assert.deepEqual(buttonTexts(edit.payload.reply_markup), ['All countries', 'Brazil', '\u2713 Malaysia']);
+
+  await handleUpdate(tapButton('reg:br'), deps);
+  await handleUpdate(tapButton('reg:my'), deps);
+  assert.equal(sent.at(-2).text, 'Malaysia removed.');
+  prefs = (await deps.chats.get('7')).prefs;
+  assert.deepEqual(prefs.digestRegions, ['br']);
+  assert.deepEqual(prefs.newRegions, ['br']);
+  await handleUpdate(tapButton('reg:all'), deps);
+  assert.deepEqual((await deps.chats.get('7')).prefs.digestRegions, []);
+  assert.deepEqual(buttonTexts(sent.at(-1).payload.reply_markup), ['\u2713 All countries', 'Brazil', 'Malaysia']);
+
+  // Not a country code: ignored.
+  await handleUpdate(tapButton('reg:sgp'), deps);
+  assert.equal(sent.at(-1).text, '');
+
+  // Typed codes still work, and a chosen country with no cons keeps its button.
+  await handleUpdate(updateWithText('/regions sg my'), deps);
+  assert.deepEqual((await deps.chats.get('7')).prefs.newRegions, ['sg', 'my']);
+  assert.equal(sent.at(-1).text, 'Countries set to: Singapore and Malaysia.');
+  await handleUpdate(updateWithText('/regions'), deps);
+  const typedView = sent.at(-1);
+  assert.deepEqual(buttonTexts(typedView.extra.reply_markup), ['All countries', 'Brazil', '\u2713 Malaysia', '\u2713 Singapore']);
+
+  // An older message that is out of date is redrawn even when the tap
+  // changes nothing: "All countries" tapped after "/regions all" was typed.
+  await handleUpdate(updateWithText('/regions all'), deps);
+  await handleUpdate(tapOn('reg:all', typedView, 23), deps);
+  assert.equal(sent.at(-1).method, 'editMessageText');
+  assert.equal(sent.at(-1).payload.message_id, 23);
+  assert.deepEqual(buttonTexts(sent.at(-1).payload.reply_markup), ['\u2713 All countries', 'Brazil', 'Malaysia']);
+  // Tapped again on the redrawn message: nothing to redraw, only the toast.
+  const countBefore = sent.length;
+  await handleUpdate(tapOn('reg:all', sent.at(-1), 23), deps);
+  assert.equal(sent.length, countBefore + 1);
+  assert.equal(sent.at(-1).kind, 'answer');
+});
+
+test('webhook: a country tap keeps a separate new con country list', async () => {
+  const { deps, sent } = fakeDeps([PATAS, FUM]);
+  const prefs = { digest: true, digestBilingual: true, digestRegions: ['sg'], changes: true, reminders: true, newCons: true, newRegions: ['my', 'th'], follows: [] };
+  await deps.chats.set('7', { prefs, locale: 'en', device: null, kind: 'private' });
+  await handleUpdate(updateWithText('/regions'), deps);
+  // Every country in either list is ticked.
+  assert.match(sent.at(-1).text, /Digest countries: Singapore\. New con countries: Malaysia and Thailand\./);
+  assert.deepEqual(buttonTexts(sent.at(-1).extra.reply_markup), ['All countries', 'Brazil', '\u2713 Malaysia', '\u2713 Singapore', '\u2713 Thailand']);
+
+  // Adding a country adds it to both lists and keeps the rest.
+  await handleUpdate(tapButton('reg:br'), deps);
+  let stored = (await deps.chats.get('7')).prefs;
+  assert.deepEqual(stored.digestRegions, ['sg', 'br']);
+  assert.deepEqual(stored.newRegions, ['my', 'th', 'br']);
+  assert.equal(sent.at(-2).text, 'Brazil added.');
+
+  // Removing a country takes it off whichever list has it, and only it.
+  await handleUpdate(tapButton('reg:sg'), deps);
+  stored = (await deps.chats.get('7')).prefs;
+  assert.deepEqual(stored.digestRegions, ['br']);
+  assert.deepEqual(stored.newRegions, ['my', 'th', 'br']);
+  await handleUpdate(tapButton('reg:my'), deps);
+  stored = (await deps.chats.get('7')).prefs;
+  assert.deepEqual(stored.digestRegions, ['br']);
+  assert.deepEqual(stored.newRegions, ['th', 'br']);
+  assert.match(sent.at(-1).payload.text, /Digest countries: Brazil\. New con countries: Thailand and Brazil\./);
+
+  // "All countries" still clears both.
+  await handleUpdate(tapButton('reg:all'), deps);
+  stored = (await deps.chats.get('7')).prefs;
+  assert.deepEqual(stored.digestRegions, []);
+  assert.deepEqual(stored.newRegions, []);
+});
+
+test('webhook: country names are listed the way the chat\'s language lists things', async () => {
+  const { deps, sent } = fakeDeps([PATAS, FUM]);
+  // The real translations, not English only.
+  deps.translate = (locale, key, parameters = {}) => tServer(locale, key, parameters);
+  await handleUpdate(updateWithText('/language zh'), deps);
+  await handleUpdate(updateWithText('/regions sg my'), deps);
+  assert.equal(sent.at(-1).text, '国家已设为：新加坡和马来西亚。');
+  assert.ok(!sent.at(-1).text.includes(', '));
+  await handleUpdate(updateWithText('/regions sg my br'), deps);
+  assert.equal(sent.at(-1).text, '国家已设为：新加坡、马来西亚和巴西。');
+});
+
+test('webhook: /follow alone lists the soonest cons; /unfollow alone lists the followed ones', async () => {
+  const pastCon = { ...PATAS, id: '2025-pastpast00', name: 'Old Con', start_date: '2025-01-01', end_date: '2025-01-02' };
+  const calledOff = { ...PATAS, id: '2026-calledoff0', name: 'Called Off', status: 'Cancelled' };
+  const ongoing = { ...PATAS, id: '2026-ongoing000', name: 'Started Yesterday', start_date: '2026-12-06', end_date: '2026-12-08' };
+  const { deps, sent } = fakeDeps([PATAS, FUM, pastCon, calledOff, ongoing]);
+  await handleUpdate(updateWithText('/unfollow'), deps);
+  assert.match(sent.at(-1).text, /not following any furcons yet/);
+
+  await handleUpdate(updateWithText('/follow'), deps);
+  const list = sent.at(-1);
+  assert.equal(list.kind, 'rich');
+  assert.match(list.rich.fallback, /^Coming up soon\. Tap one to follow it/);
+  assert.deepEqual(list.extra.reply_markup.inline_keyboard.flat().map((button) => button.callback_data), [`f:${FUM.id}`, `f:${PATAS.id}`]);
+
+  await handleUpdate(updateWithText('/start'), deps);
+  const followTap = tapButton(`f:${PATAS.id}`);
+  followTap.callback_query.message.reply_markup = list.extra.reply_markup;
+  await handleUpdate(followTap, deps);
+  assert.deepEqual((await deps.chats.get('7')).prefs.follows, [PATAS.id]);
+  assert.equal(sent.at(-1).kind, 'call');
+  assert.equal(sent.at(-1).method, 'editMessageReplyMarkup');
+  assert.equal(sent.at(-1).payload.reply_markup.inline_keyboard[1][0].callback_data, `u:${PATAS.id}`);
+
+  await handleUpdate(updateWithText('/unfollow'), deps);
+  const followed = sent.at(-1);
+  assert.match(followed.rich.fallback, /^You follow 1\. Tap one to stop following it\./);
+  const unfollowButton = followed.extra.reply_markup.inline_keyboard[0][0];
+  assert.equal(unfollowButton.callback_data, `u:${PATAS.id}`);
+  await handleUpdate({ callback_query: { id: 'u1', data: unfollowButton.callback_data, from: {}, message: { message_id: 30, chat: { id: 7, type: 'private' }, reply_markup: followed.extra.reply_markup } } }, deps);
+  assert.deepEqual((await deps.chats.get('7')).prefs.follows, []);
+  assert.equal(sent.at(-1).kind, 'call');
+  assert.equal(sent.at(-1).payload.reply_markup.inline_keyboard[0][0].callback_data, `f:${PATAS.id}`);
+
+  // Typing a name after /follow still follows at once.
+  await handleUpdate(updateWithText('/follow patas'), deps);
+  assert.deepEqual((await deps.chats.get('7')).prefs.follows, [PATAS.id]);
+});
+
+test('webhook: a chat managed on the website gets no buttons and cannot change anything by tapping', async () => {
+  const { deps, sent } = fakeDeps([PATAS, FUM]);
+  await handleUpdate(updateWithText('/start TOKEN-aaaaaaaaaaaaaaaa'), deps);
+  const devicePrefsBefore = (await deps.devices.get('dev-1')).prefs;
+  const chatPrefsBefore = (await deps.chats.get('7')).prefs;
+  for (const command of ['/digest', '/regions']) {
+    await handleUpdate(updateWithText(command), deps);
+    assert.match(sent.at(-1).text, /managed on the website/);
+    assert.equal(sent.at(-1).extra, undefined);
+  }
+  for (const data of ['set:digest:off', 'set:new:on', 'reg:my', 'reg:all', `f:${PATAS.id}`]) {
+    await handleUpdate(tapButton(data), deps);
+    assert.equal(sent.at(-1).kind, 'answer');
+    assert.match(sent.at(-1).text, /managed on the website/);
+  }
+  assert.equal(sent.some((entry) => entry.kind === 'call'), false);
+  assert.deepEqual((await deps.devices.get('dev-1')).prefs, devicePrefsBefore);
+  assert.deepEqual((await deps.chats.get('7')).prefs, chatPrefsBefore);
 });
 
 test('webhook: /start <token> links the chat to the device; linked chats cannot change prefs; /unlink releases', async () => {

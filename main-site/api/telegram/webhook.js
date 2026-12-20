@@ -9,11 +9,22 @@
 //   /start [token]   welcome, or link this chat to a device from the site
 //   /help            the command list
 //   /week            cons this week (ongoing or starting in the next 7 days)
-//   /search <text>   find cons, with Follow / Unfollow buttons
-//   /follow <text>   /unfollow <text>   /following
-//   /digest /changes /reminders /new /bilingual  on|off
-//   /regions <codes|all>   countries for the digest and for new cons
-//   /settings  /language <code>  /unlink  /stop  /chatid
+//   /search <text>   find cons, with Follow / Unfollow buttons (typing a name
+//                    with no command does the same)
+//   /follow [text]   /unfollow [text]   /following
+//   /digest /changes /reminders /new /bilingual   On and Off buttons
+//   /regions         a button per country, for the digest and for new cons
+//   /settings  /language  /unlink  /stop  /chatid
+//
+// Every command that takes a value answers with buttons when it is sent alone
+// (or with a value it does not understand). Typing the value still works as a
+// shortcut: "/digest off", "/regions sg my", "/language zh", "/follow patas".
+//
+// Button taps come back as callback_data:
+//   f:<con id>  u:<con id>     follow, unfollow
+//   lang:<code>                language
+//   set:<command>:on|off       one of the on/off commands above
+//   reg:<country code>  reg:all   add or remove a country, or clear them all
 //
 // A chat linked to a device uses that device's prefs, managed on the site;
 // commands that change prefs there answer so and suggest /unlink.
@@ -30,9 +41,9 @@
 import { route, readJson, send } from '../_lib/http.js';
 import { optionalEnv } from '../_lib/env.js';
 import { safeEqual } from '../_lib/crypto.js';
-import { parsePrefs, parseLocale, isConId, LOCALES, MAX_FOLLOWS } from '../_lib/prefs.js';
+import { parsePrefs, parseLocale, isConId, LOCALES, MAX_FOLLOWS, MAX_REGIONS } from '../_lib/prefs.js';
 import { todayInSingapore } from '../_lib/dates.js';
-import { weekendCons, digestTelegram, formatDates, languageTagFor, DEFAULT_PROMO_URL } from '../_lib/messages.js';
+import { weekendCons, digestTelegram, formatDates, languageTagFor, isLive, compareByStart, DEFAULT_PROMO_URL } from '../_lib/messages.js';
 import { escapeMarkdown } from '../_lib/telegram.js';
 
 const SEARCH_LIMIT = 8;
@@ -42,7 +53,22 @@ const COMMANDS = ['start', 'help', 'week', 'search', 'follow', 'unfollow', 'foll
 // /search still works when typed, but is not listed: typing a name without any
 // command searches too, so people never need it.
 const HIDDEN_FROM_HELP = ['search', 'chatid'];
+// The on/off commands and the pref each one switches.
 const TOGGLES = { digest: 'digest', changes: 'changes', reminders: 'reminders', new: 'newCons', bilingual: 'digestBilingual' };
+// The tick put before the choice in use now, on any row of choice buttons.
+const CURRENT_CHOICE_MARK = '\u2713 ';
+// On and Off sit side by side.
+const ON_OFF_BUTTONS_PER_ROW = 2;
+// A country code as prefs store it: two lower case letters.
+const COUNTRY_CODE_PATTERN = /^[a-z]{2}$/;
+// What a chat is told when parsePrefs refuses a country list as too long.
+const REGION_LIMIT_REFUSAL = { key: 'bot.regions.limit', parameters: { max: MAX_REGIONS } };
+// Telegram shows at most 200 characters in the toast that answers a tap.
+const TOAST_LENGTH_LIMIT = 200;
+// Country buttons sit two to a row, so longer names still fit on a phone.
+const REGION_BUTTONS_PER_ROW = 2;
+// Telegram allows at most 100 buttons on one message; one is "All countries".
+const REGION_BUTTON_LIMIT = 99;
 const LANGUAGE_MAP = { zh: 'zh', ms: 'ms', ta: 'ta', tl: 'tl', fil: 'tl', id: 'id', in: 'id', en: 'en' };
 
 // Text, or the fallback when the value is empty.
@@ -190,6 +216,23 @@ function keyboard(cons, follows, translate, locale) {
   };
 }
 
+// Rows of choice buttons, `buttonsPerRow` to a row, with the chosen ones
+// ticked. Each choice is { label, callbackData, chosen }.
+function choiceRows(choices, buttonsPerRow) {
+  const buttons = choices.map((choice) => {
+    let label = choice.label;
+    if (choice.chosen) {
+      label = CURRENT_CHOICE_MARK + label;
+    }
+    return { text: label, callback_data: choice.callbackData };
+  });
+  const rows = [];
+  for (let start = 0; start < buttons.length; start += buttonsPerRow) {
+    rows.push(buttons.slice(start, start + buttonsPerRow));
+  }
+  return rows;
+}
+
 // The /help message: the command list as a table.
 function helpRich(locale, translate) {
   const commandNames = COMMANDS.filter((name) => !HIDDEN_FROM_HELP.includes(name));
@@ -313,25 +356,42 @@ async function openSession(chat, sender, dependencies) {
   // had when the message arrived.
   const session = { chatId: chat.id, key, record, device, linked, prefs, translate, locale: record.locale };
   session.sendText = (text) => dependencies.telegram.sendTelegram(chat.id, text);
+  // Sends a view: { text, replyMarkup }, text with its buttons.
+  session.show = (view) => quietly(dependencies.telegram.sendTelegram(chat.id, view.text, { reply_markup: view.replyMarkup }));
   session.say = (messageKey, parameters, extra) => quietly(dependencies.telegram.sendTelegram(chat.id, translate(session.locale, messageKey, parameters), extra));
   session.rich = (richMessage, extra) => quietly(dependencies.telegram.sendRich(chat.id, richMessage, extra));
   session.save = async () => {
     session.record = { ...storedChat(session.record) };
     await dependencies.chats.set(key, session.record);
   };
-  // Changes prefs on a standalone chat; a linked chat is told to use the site.
-  session.change = async (patch) => {
+  // Changes prefs on a standalone chat and saves them. Returns null when they
+  // were saved, or { key, parameters } of the message that says why nothing
+  // changed: a linked chat is managed on the site, and parsePrefs refuses
+  // lists over their limits (`limitRefusal`, the follow limit unless given).
+  session.tryChange = async (patch, limitRefusal) => {
     if (session.linked) {
-      await session.say('bot.managed');
-      return false;
+      return { key: 'bot.managed', parameters: {} };
     }
     try {
       session.record.prefs = parsePrefs({ ...session.record.prefs, ...patch });
     } catch {
-      await session.say('bot.error.limit', { max: MAX_FOLLOWS });
-      return false;
+      if (limitRefusal) {
+        return limitRefusal;
+      }
+      return { key: 'bot.error.limit', parameters: { max: MAX_FOLLOWS } };
     }
     await session.save();
+    session.prefs = session.record.prefs;
+    return null;
+  };
+  // Like tryChange, but answers with the reason when nothing changed. True
+  // when the prefs were saved.
+  session.change = async (patch, limitRefusal) => {
+    const refusal = await session.tryChange(patch, limitRefusal);
+    if (refusal) {
+      await session.say(refusal.key, refusal.parameters);
+      return false;
+    }
     return true;
   };
   return session;
@@ -362,20 +422,26 @@ async function runCommand(command, argument, session, dependencies) {
   if (command === 'settings') {
     return session.rich(settingsRich(session.prefs, session.locale, session.linked, translate));
   }
-  if (TOGGLES[command]) {
+  if (Object.hasOwn(TOGGLES, command)) {
     return toggleCommand(command, argument, session);
-  }
-  if (command === 'regions') {
-    return regionsCommand(argument, session);
   }
   // Everything below needs the list of cons.
   const rows = await dependencies.loadCons();
   const today = dependencies.today();
+  if (command === 'regions') {
+    return regionsCommand(argument, rows, today, session);
+  }
   if (command === 'week') {
     return weekCommand(rows, today, session, dependencies);
   }
   if (command === 'following') {
-    return followingCommand(rows, session);
+    return followingCommand(rows, session, 'bot.following.title');
+  }
+  if (command === 'follow' && !argument) {
+    return soonestConsCommand(rows, today, session);
+  }
+  if (command === 'unfollow' && !argument) {
+    return followingCommand(rows, session, 'bot.unfollow.choose');
   }
   return searchCommand(command, argument, rows, today, session);
 }
@@ -442,24 +508,11 @@ const LANGUAGE_NAMES = {
 // How many language buttons sit side by side in one row.
 const LANGUAGE_BUTTONS_PER_ROW = 2;
 
-// The tick put before the language the chat uses now.
-const CURRENT_LANGUAGE_MARK = '\u2713 ';
-
 // The language buttons, two to a row, with the current language ticked.
 // Tapping one sends "lang:<code>" back to the webhook.
 function languageKeyboard(currentLocale) {
-  const buttons = LOCALES.map((code) => {
-    let label = LANGUAGE_NAMES[code];
-    if (code === currentLocale) {
-      label = CURRENT_LANGUAGE_MARK + label;
-    }
-    return { text: label, callback_data: `lang:${code}` };
-  });
-  const rows = [];
-  for (let start = 0; start < buttons.length; start += LANGUAGE_BUTTONS_PER_ROW) {
-    rows.push(buttons.slice(start, start + LANGUAGE_BUTTONS_PER_ROW));
-  }
-  return { inline_keyboard: rows };
+  const choices = LOCALES.map((code) => ({ label: LANGUAGE_NAMES[code], callbackData: `lang:${code}`, chosen: code === currentLocale }));
+  return { inline_keyboard: choiceRows(choices, LANGUAGE_BUTTONS_PER_ROW) };
 }
 
 // /language: shows the language buttons. "/language zh" (a known code typed
@@ -480,22 +533,21 @@ async function languageCommand(argument, session) {
   return quietly(session.sendText(confirmation));
 }
 
-// A tap on one of the language buttons: switches the chat's language, shows a
-// short confirmation, and turns the buttons message into that confirmation,
-// all in the language just chosen. Works before /start too, like typing
-// /language does.
+// A tap on one of the language buttons ("lang:<code>"): switches the chat's
+// language, shows a short confirmation, and turns the buttons message into
+// that confirmation, all in the language just chosen. Works before /start
+// too, like typing /language does.
 async function handleLanguageCallback(callbackQuery, code, dependencies) {
-  const message = callbackQuery.message;
-  const answer = (text) => quietly(dependencies.telegram.answerCallbackQuery(callbackQuery.id, text));
-  if (!message || !message.chat || message.chat.type !== 'private' || !LOCALES.includes(code)) {
-    return answer('');
+  if (!LOCALES.includes(code)) {
+    return answerTap(callbackQuery, '', dependencies);
   }
-  const session = await openSession(message.chat, callbackQuery.from, dependencies);
+  const session = await openSession(callbackQuery.message.chat, callbackQuery.from, dependencies);
   session.record.locale = parseLocale(code);
   await session.save();
   const confirmation = dependencies.translate(session.record.locale, 'bot.language.set', { name: LANGUAGE_NAMES[session.record.locale] });
-  await answer(confirmation);
-  await quietly(dependencies.telegram.callBot('editMessageText', { chat_id: message.chat.id, message_id: message.message_id, text: confirmation }));
+  await answerTap(callbackQuery, confirmation, dependencies);
+  // No buttons on the new text: the choice is made.
+  await editTappedMessage(callbackQuery, { text: confirmation }, dependencies);
 }
 
 // /unlink: keep the device's prefs on this chat and let go of the device.
@@ -523,44 +575,212 @@ async function stopCommand(session, dependencies) {
   return session.say('bot.stop.done');
 }
 
-// /digest, /changes, /reminders, /new, /bilingual on|off
+// The key of the sentence that confirms an on/off command, such as
+// "bot.digest.off".
+function toggleDoneKey(command, isOn) {
+  let state = 'off';
+  if (isOn) {
+    state = 'on';
+  }
+  return `bot.${command}.${state}`;
+}
+
+// The message of an on/off command: "Monday digest: on now." with an On and
+// an Off button, the current one ticked. Tapping sends "set:<command>:on" or
+// "set:<command>:off".
+function toggleView(command, session) {
+  const { translate, locale } = session;
+  const isOn = session.prefs[TOGGLES[command]];
+  const text = translate(locale, 'bot.toggle.choose', {
+    label: translate(locale, `bot.label.${command}`),
+    state: onOff(isOn, translate, locale),
+  });
+  const choices = [
+    { label: translate(locale, 'bot.button.on'), callbackData: `set:${command}:on`, chosen: isOn },
+    { label: translate(locale, 'bot.button.off'), callbackData: `set:${command}:off`, chosen: !isOn },
+  ];
+  return { text, replyMarkup: { inline_keyboard: choiceRows(choices, ON_OFF_BUTTONS_PER_ROW) } };
+}
+
+// /digest, /changes, /reminders, /new, /bilingual: the On and Off buttons.
+// "/digest off" (on or off typed after it) still switches at once.
 async function toggleCommand(command, argument, session) {
-  const field = TOGGLES[command];
   const wanted = parseSwitch(argument);
   if (wanted === null) {
-    return session.say('bot.toggle.usage', { command, state: onOff(session.prefs[field], session.translate, session.locale) });
-  }
-  if (await session.change({ [field]: wanted })) {
-    let state = 'off';
-    if (wanted) {
-      state = 'on';
+    if (session.linked) {
+      return session.say('bot.managed');
     }
-    return session.say(`bot.${command}.${state}`);
+    return session.show(toggleView(command, session));
+  }
+  if (await session.change({ [TOGGLES[command]]: wanted })) {
+    return session.say(toggleDoneKey(command, wanted));
   }
 }
 
-// /regions <codes|all>
-async function regionsCommand(argument, session) {
-  const { prefs } = session;
-  const everywhere = session.translate(session.locale, 'bot.regions.all');
-  if (!argument) {
-    return session.say('bot.regions.current', {
-      digest: textOr(prefs.digestRegions.join(', '), everywhere),
-      news: textOr(prefs.newRegions.join(', '), everywhere),
-    });
+// A tap on On or Off ("set:<command>:on|off"): changes that pref by the same
+// rules as typing the command, says so in a toast, and moves the tick. Works
+// before /start too, like typing does.
+async function handleToggleCallback(callbackQuery, value, dependencies) {
+  const match = value.match(/^([a-z]+):(on|off)$/);
+  if (!match || !Object.hasOwn(TOGGLES, match[1])) {
+    return answerTap(callbackQuery, '', dependencies);
   }
-  let regions;
-  if (/^(all|any|\*)$/i.test(argument)) {
-    regions = [];
-  } else {
-    regions = [...new Set(argument.toLowerCase().split(/[\s,;]+/).filter(Boolean))];
-    if (!regions.every((code) => /^[a-z]{2}$/.test(code))) {
-      return session.say('bot.regions.usage');
+  const command = match[1];
+  const wanted = match[2] === 'on';
+  const session = await openSession(callbackQuery.message.chat, callbackQuery.from, dependencies);
+  const refusal = await session.tryChange({ [TOGGLES[command]]: wanted });
+  if (refusal) {
+    return answerTap(callbackQuery, session.translate(session.locale, refusal.key, refusal.parameters), dependencies);
+  }
+  await answerTap(callbackQuery, session.translate(session.locale, toggleDoneKey(command, wanted)), dependencies);
+  await editTappedMessage(callbackQuery, toggleView(command, session), dependencies);
+}
+
+// The name of a country in the chat's language ("my" is "Malaysia" in
+// English), or the code in capitals when there is no name for it.
+function countryName(code, locale) {
+  const upperCaseCode = String(code).toUpperCase();
+  try {
+    return textOr(new Intl.DisplayNames([languageTagFor(locale)], { type: 'region' }).of(upperCaseCode), upperCaseCode);
+  } catch {
+    return upperCaseCode;
+  }
+}
+
+// Country names for a list of codes, joined the way the chat's language joins
+// a list ("Singapore and Malaysia", "新加坡和马来西亚"), or "everywhere" when the
+// list is empty.
+function countryList(codes, session) {
+  const names = codes.map((code) => countryName(code, session.locale));
+  const listFormat = new Intl.ListFormat(languageTagFor(session.locale), { style: 'long', type: 'conjunction' });
+  return textOr(listFormat.format(names), session.translate(session.locale, 'bot.regions.all'));
+}
+
+// The countries the /regions buttons tick: every country in the digest list
+// or the new con list. Most chats have the same countries in both, but the
+// website can set them apart, and a chat keeps them after /unlink.
+function chosenRegions(prefs) {
+  return [...new Set([...prefs.digestRegions, ...prefs.newRegions])];
+}
+
+// A country list with `code` added, or the same list when it is already there.
+function withRegion(regions, code) {
+  if (regions.includes(code)) {
+    return regions;
+  }
+  return [...regions, code];
+}
+
+// True for a con on now or still to come: its last day is today or later, or
+// it has no dates yet but is for this year or a later one. Cancelled and
+// closed cons do not count.
+function isCurrentOrUpcoming(con, today) {
+  if (!isLive(con)) {
+    return false;
+  }
+  if (!con.start_date) {
+    return Number(con.year) >= Number(String(today).slice(0, 4));
+  }
+  const lastDay = String(textOr(con.end_date, con.start_date)).slice(0, 10);
+  return lastDay >= today;
+}
+
+// The /regions message: the countries chosen now, an "All countries" button
+// ("reg:all", ticked when none is chosen) that clears the choice, and a
+// button per country ("reg:<code>") with a con on now or to come, plus any
+// country already chosen. Countries are sorted by their name in the chat's
+// language, two to a row, the chosen ones (see chosenRegions) ticked.
+function regionsView(rows, today, session) {
+  const { translate, locale, prefs } = session;
+  const chosen = chosenRegions(prefs);
+  const codes = new Set(chosen);
+  for (const con of rows) {
+    if (con.country && isCurrentOrUpcoming(con, today)) {
+      codes.add(String(con.country).trim().toLowerCase());
     }
   }
-  if (await session.change({ digestRegions: regions, newRegions: regions })) {
-    return session.say('bot.regions.set', { regions: textOr(regions.join(', '), everywhere) });
+  const languageTag = languageTagFor(locale);
+  let choices = [...codes]
+    .filter((code) => COUNTRY_CODE_PATTERN.test(code))
+    .map((code) => ({ label: countryName(code, locale), callbackData: `reg:${code}`, chosen: chosen.includes(code) }))
+    .sort((left, right) => left.label.localeCompare(right.label, languageTag));
+  if (choices.length > REGION_BUTTON_LIMIT) {
+    // Far more countries than the data has ever had, but Telegram refuses a
+    // message with over 100 buttons, so the names last in order are left off.
+    console.warn(`[furst] telegram /regions: ${choices.length - REGION_BUTTON_LIMIT} countries left off the buttons`);
+    choices = choices.slice(0, REGION_BUTTON_LIMIT);
   }
+  const allChoice = { label: translate(locale, 'bot.button.all-countries'), callbackData: 'reg:all', chosen: chosen.length === 0 };
+  const current = translate(locale, 'bot.regions.current', {
+    digest: countryList(prefs.digestRegions, session),
+    news: countryList(prefs.newRegions, session),
+  });
+  const text = `${current}\n\n${translate(locale, 'bot.regions.choose')}`;
+  const keyboardRows = [...choiceRows([allChoice], 1), ...choiceRows(choices, REGION_BUTTONS_PER_ROW)];
+  return { text, replyMarkup: { inline_keyboard: keyboardRows } };
+}
+
+// Typed country codes ("sg my", "SG, my") as a list, an empty list for "all"
+// (everywhere), or null when there is nothing typed or it is not codes.
+function parseRegions(argument) {
+  if (/^(all|any|\*)$/i.test(argument)) {
+    return [];
+  }
+  const regions = [...new Set(argument.toLowerCase().split(/[\s,;]+/).filter(Boolean))];
+  if (regions.length === 0 || !regions.every((code) => COUNTRY_CODE_PATTERN.test(code))) {
+    return null;
+  }
+  return regions;
+}
+
+// /regions: the country buttons. "/regions sg my" and "/regions all" (typed
+// codes) still set the countries at once; anything else shows the buttons.
+async function regionsCommand(argument, rows, today, session) {
+  const regions = parseRegions(argument);
+  if (regions === null) {
+    if (session.linked) {
+      return session.say('bot.managed');
+    }
+    return session.show(regionsView(rows, today, session));
+  }
+  if (await session.change({ digestRegions: regions, newRegions: regions }, REGION_LIMIT_REFUSAL)) {
+    return session.say('bot.regions.set', { regions: countryList(regions, session) });
+  }
+}
+
+// A tap on a country ("reg:<code>") adds it to the chosen countries, or takes
+// it off when it was ticked; "reg:all" clears them, meaning everywhere. The
+// country is added to or taken off both the digest list and the new con
+// list, and any other country in either list stays where it is, so a chat
+// whose two lists differ loses nothing it did not tap. Says what changed in
+// a toast and redraws the message. Works before /start too, like typing does.
+async function handleRegionCallback(callbackQuery, value, dependencies) {
+  if (value !== 'all' && !COUNTRY_CODE_PATTERN.test(value)) {
+    return answerTap(callbackQuery, '', dependencies);
+  }
+  const rows = await dependencies.loadCons();
+  const today = dependencies.today();
+  const session = await openSession(callbackQuery.message.chat, callbackQuery.from, dependencies);
+  const { translate, locale } = session;
+  const { digestRegions, newRegions } = session.prefs;
+  let change = { digestRegions: [], newRegions: [] };
+  let toast = translate(locale, 'bot.regions.set', { regions: translate(locale, 'bot.regions.all') });
+  if (value !== 'all' && chosenRegions(session.prefs).includes(value)) {
+    change = {
+      digestRegions: digestRegions.filter((code) => code !== value),
+      newRegions: newRegions.filter((code) => code !== value),
+    };
+    toast = translate(locale, 'bot.regions.removed', { country: countryName(value, locale) });
+  } else if (value !== 'all') {
+    change = { digestRegions: withRegion(digestRegions, value), newRegions: withRegion(newRegions, value) };
+    toast = translate(locale, 'bot.regions.added', { country: countryName(value, locale) });
+  }
+  const refusal = await session.tryChange(change, REGION_LIMIT_REFUSAL);
+  if (refusal) {
+    return answerTap(callbackQuery, translate(locale, refusal.key, refusal.parameters), dependencies);
+  }
+  await answerTap(callbackQuery, toast, dependencies);
+  await editTappedMessage(callbackQuery, regionsView(rows, today, session), dependencies);
 }
 
 // /week: this week's cons, in the house format when bilingual is on.
@@ -573,8 +793,9 @@ async function weekCommand(rows, today, session, dependencies) {
   return session.rich(message);
 }
 
-// /following: the cons this chat follows, soonest first.
-async function followingCommand(rows, session) {
+// /following, and /unfollow on its own: the cons this chat follows, soonest
+// first, each with an Unfollow button, under the title `titleKey`.
+async function followingCommand(rows, session, titleKey) {
   const { prefs, translate } = session;
   const locale = session.locale;
   const wanted = new Set(prefs.follows);
@@ -585,8 +806,32 @@ async function followingCommand(rows, session) {
     return session.say('bot.following.empty');
   }
   const shown = list.slice(0, FOLLOWING_LIMIT);
-  const title = translate(locale, 'bot.following.title', { count: list.length });
+  const title = translate(locale, titleKey, { count: list.length });
   return session.rich(listRich(title, shown, locale, translate), { reply_markup: keyboard(shown, prefs.follows, translate, locale) });
+}
+
+// True for a con that is not called off and starts today or later.
+function isStillToStart(con, today) {
+  if (!isLive(con) || !con.start_date) {
+    return false;
+  }
+  return String(con.start_date).slice(0, 10) >= today;
+}
+
+// /follow on its own: the soonest cons still to start, by start date then
+// name, each with a Follow (or Unfollow) button.
+async function soonestConsCommand(rows, today, session) {
+  const { prefs, translate } = session;
+  const locale = session.locale;
+  const soonest = rows
+    .filter((con) => isStillToStart(con, today))
+    .sort(compareByStart)
+    .slice(0, SEARCH_LIMIT);
+  if (soonest.length === 0) {
+    return session.say('bot.search.usage');
+  }
+  const title = translate(locale, 'bot.follow.choose');
+  return session.rich(listRich(title, soonest, locale, translate), { reply_markup: keyboard(soonest, prefs.follows, translate, locale) });
 }
 
 // /search, plain text, /follow and /unfollow share the matching.
@@ -680,19 +925,77 @@ function settingsRich(prefs, locale, linked, translate) {
   };
 }
 
-// A tap on a Follow / Unfollow button. It changes only the record of the chat
-// the button was pressed in.
-async function handleCallback(callbackQuery, dependencies) {
-  const languageMatch = String(textOr(callbackQuery.data, '')).match(/^lang:([a-z]{2})$/);
-  if (languageMatch) {
-    return handleLanguageCallback(callbackQuery, languageMatch[1], dependencies);
+// Answers a button tap with a short toast. Empty text shows no toast and only
+// stops the button's spinner.
+function answerTap(callbackQuery, text, dependencies) {
+  return quietly(dependencies.telegram.answerCallbackQuery(callbackQuery.id, String(text).slice(0, TOAST_LENGTH_LIMIT)));
+}
+
+// The buttons of a keyboard as [text, callback_data] pairs, row after row,
+// so a keyboard Telegram sends back can be compared with one built here. An
+// empty list when there is no keyboard.
+function buttonPairs(replyMarkup) {
+  if (!replyMarkup || !Array.isArray(replyMarkup.inline_keyboard)) {
+    return [];
   }
-  const translate = dependencies.translate;
-  const answer = (text) => quietly(dependencies.telegram.answerCallbackQuery(callbackQuery.id, text));
+  return replyMarkup.inline_keyboard.map((row) => row.map((button) => [button.text, button.callback_data]));
+}
+
+// True when the tapped message already shows `view` ({ text, replyMarkup }):
+// the same text and the same buttons. Telegram sends the message with the
+// tap, so an older message that is out of date is told apart from one that
+// is not.
+function messageShows(message, view) {
+  if (message.text !== view.text) {
+    return false;
+  }
+  return JSON.stringify(buttonPairs(message.reply_markup)) === JSON.stringify(buttonPairs(view.replyMarkup));
+}
+
+// Puts a new view ({ text, replyMarkup }) in place of the message whose
+// button was tapped. Telegram refuses an edit that changes nothing, so when
+// the tapped message already shows that view, nothing is sent.
+function editTappedMessage(callbackQuery, view, dependencies) {
   const message = callbackQuery.message;
-  const match = String(textOr(callbackQuery.data, '')).match(/^([fu]):(.+)$/);
-  if (!message || !message.chat || message.chat.type !== 'private' || !match || !isConId(match[2])) {
-    return answer('');
+  if (messageShows(message, view)) {
+    return Promise.resolve();
+  }
+  const payload = { chat_id: message.chat.id, message_id: message.message_id, text: view.text };
+  if (view.replyMarkup) {
+    payload.reply_markup = view.replyMarkup;
+  }
+  return quietly(dependencies.telegram.callBot('editMessageText', payload));
+}
+
+// What each kind of button does, by the part of callback_data before the
+// first colon. Each handler gets the tap, the rest of callback_data, and the
+// dependencies.
+const CALLBACK_HANDLERS = {
+  lang: handleLanguageCallback,
+  set: handleToggleCallback,
+  reg: handleRegionCallback,
+  f: (callbackQuery, conId, dependencies) => handleFollowCallback(callbackQuery, conId, true, dependencies),
+  u: (callbackQuery, conId, dependencies) => handleFollowCallback(callbackQuery, conId, false, dependencies),
+};
+
+// A tap on any inline button. Only taps in a private chat count, and each one
+// changes only the record of the chat the button was pressed in.
+async function handleCallback(callbackQuery, dependencies) {
+  const match = String(textOr(callbackQuery.data, '')).match(/^([a-z]+):(.+)$/);
+  const message = callbackQuery.message;
+  if (!match || !Object.hasOwn(CALLBACK_HANDLERS, match[1]) || !message || !message.chat || message.chat.type !== 'private') {
+    return answerTap(callbackQuery, '', dependencies);
+  }
+  return CALLBACK_HANDLERS[match[1]](callbackQuery, match[2], dependencies);
+}
+
+// A tap on a Follow ("f:<con id>") or Unfollow ("u:<con id>") button. Needs
+// /start first, so a stray old button never makes a record on its own.
+async function handleFollowCallback(callbackQuery, conId, follow, dependencies) {
+  const translate = dependencies.translate;
+  const message = callbackQuery.message;
+  if (!isConId(conId)) {
+    return answerTap(callbackQuery, '', dependencies);
   }
   const key = String(message.chat.id);
   const record = await dependencies.chats.get(key);
@@ -705,13 +1008,11 @@ async function handleCallback(callbackQuery, dependencies) {
     locale = record.locale;
   }
   if (!record) {
-    return answer(translate(locale, 'bot.callback.start-first'));
+    return answerTap(callbackQuery, translate(locale, 'bot.callback.start-first'), dependencies);
   }
   if (record.device && (await dependencies.devices.get(record.device))) {
-    return answer(translate(locale, 'bot.managed'));
+    return answerTap(callbackQuery, translate(locale, 'bot.managed'), dependencies);
   }
-  const follow = match[1] === 'f';
-  const conId = match[2];
   let follows;
   if (follow) {
     follows = [...new Set([...record.prefs.follows, conId])];
@@ -721,7 +1022,7 @@ async function handleCallback(callbackQuery, dependencies) {
   try {
     record.prefs = parsePrefs({ ...record.prefs, follows });
   } catch {
-    return answer(translate(locale, 'bot.error.limit', { max: MAX_FOLLOWS }));
+    return answerTap(callbackQuery, translate(locale, 'bot.error.limit', { max: MAX_FOLLOWS }), dependencies);
   }
   await dependencies.chats.set(key, storedChat(record));
 
@@ -740,7 +1041,7 @@ async function handleCallback(callbackQuery, dependencies) {
   if (follow) {
     doneKey = 'bot.follow.done';
   }
-  await answer(translate(locale, doneKey, { name, year }));
+  await answerTap(callbackQuery, translate(locale, doneKey, { name, year }), dependencies);
   await flipButton(callbackQuery, message, follow, conId, locale, dependencies);
 }
 

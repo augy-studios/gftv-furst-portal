@@ -89,6 +89,14 @@ help - All commands
 There is no search command to list: typing a con's name, country or year
 (with no `/` in front) searches. `/search` still works if someone types it.
 
+None of these commands needs anything typed after it. Sent alone, each one that
+changes a setting answers with buttons to tap: **On** and **Off** for `/digest`,
+`/bilingual`, `/changes`, `/reminders` and `/new`, a button per country for
+`/regions`, a button per language for `/language`, the soonest cons for
+`/follow`, and the cons already followed for `/unfollow`. Typing the value
+still works for anyone who prefers it, for example `/digest off` or
+`/regions sg my`.
+
 `/chatid` is left out on purpose. It is only for staff, to find a chat's id
 for `TELEGRAM_STAFF_CHAT_ID`, and still works when typed.
 

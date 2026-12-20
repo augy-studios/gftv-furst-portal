@@ -329,13 +329,18 @@ browser's choices (the chat then follows whatever is chosen on the site).
 Or straight in the bot, with no site visit: `/start`, `/week`, `/follow`,
 `/unfollow`, `/following`, `/digest`, `/bilingual`, `/changes`, `/reminders`,
 `/new`, `/regions`, `/settings`, `/language`, `/unlink`, `/stop`, `/help`.
-Typing a con's name without a command searches for it.
+Nobody has to type anything after a command: `/digest` and the other on/off
+commands answer with **On** and **Off** buttons, `/regions` with a button per
+country, `/language` with a button per language, and `/follow` and `/unfollow`
+with a list of cons to tap. Typing the value still works as a shortcut
+(`/digest off`, `/regions sg my`, `/language zh`, `/follow sakura`). Typing a
+con's name without a command searches for it.
 
 **Message format.** Lists and help go out as Telegram Rich Messages
 (`sendRichMessage`, per `docs/telethon-richmessage-retrofit.md`), with a plain
 text copy sent instead whenever the rich send is refused, so every message
 arrives either way. The Monday digest uses the bilingual house format by
-default; each person can switch to their own language with `/bilingual off`
+default; each person can switch to their own language with `/bilingual`
 or the "Bilingual Telegram digest" switch on the site.
 
 **When the bot goes quiet:**

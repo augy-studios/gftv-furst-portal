@@ -72,7 +72,7 @@ function statusSlugOf(status) {
 }
 
 // Sort order for cons: earliest start first, then by name.
-function compareByStart(firstCon, secondCon) {
+export function compareByStart(firstCon, secondCon) {
   const firstStart = textOr(dayOf(firstCon.start_date), LATEST_POSSIBLE_DAY);
   const secondStart = textOr(dayOf(secondCon.start_date), LATEST_POSSIBLE_DAY);
   if (firstStart < secondStart) {
