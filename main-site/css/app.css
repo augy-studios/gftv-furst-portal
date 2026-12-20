@@ -25,7 +25,9 @@
 }
 .skip-link:focus { top: 0.5rem; }
 
-main:focus { outline: none; }
+/* Skip to content focuses main, a place to read from rather than a control,
+   so it shows neither the ring nor its halo. */
+main:focus { outline: none; box-shadow: none; }
 
 .section { margin-top: 2.5rem; scroll-margin-top: 4.5rem; }
 .section-head { margin-bottom: 1rem; }

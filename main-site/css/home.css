@@ -275,13 +275,10 @@ html[lang^="zh"] .hero-greeting-zh { display: none; }
    container, so the sticky header keeps working. */
 body { overflow-x: clip; }
 
-/* The viewport is the strip's window. Without script, or with reduced motion,
-   it scrolls sideways by hand. While the reel moves on its own the window
-   clips it instead, and photos.js swaps back to scrolling whenever the reel is
-   held (paused, or a photo link has keyboard focus), at the same spot. While
-   the row stands still its inline padding lines the first photo up with the
-   page's text; while it moves the padding goes, or the loop would show an
-   empty gap each time it starts over. */
+/* The viewport is the strip's window: a row that scrolls sideways. photos.js
+   drifts it slowly from the first photo to the last and back, by scrolling
+   it, so stopping and starting never moves a photo. Its inline padding lines
+   the first photo up with the page's text. */
 .photos-viewport {
   --photos-inset: max(1rem, calc(50vw - 35rem));
   margin-inline: calc(50% - 50vw);
@@ -292,37 +289,11 @@ body { overflow-x: clip; }
   scrollbar-width: thin;
 }
 
-.photo-strip.is-moving .photos-viewport {
-  overflow-x: hidden;
-  padding-inline: 0;
-}
-
-.photos-reel {
-  display: flex;
-  width: max-content;
-}
-
-/* The reel holds the list twice and slides left by exactly one copy, so the
-   loop has no seam. photos.js sets the duration from the reel's width, so the
-   speed is the same on every screen. */
-.photo-strip.is-moving .photos-reel {
-  animation: photos-slide var(--photos-duration, 120s) linear infinite;
-}
-
-.photo-strip.is-moving .photos-viewport:hover .photos-reel,
-.photo-strip.is-offscreen .photos-reel {
-  animation-play-state: paused;
-}
-
-@keyframes photos-slide {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
-}
-
-/* Each list ends with half a gap on both sides, so two lists side by side are
-   exactly twice one list and the -50% step lands on the same picture. */
+/* The row of photos, as wide as all of them together, so the viewport above
+   scrolls across it and its end padding is kept. */
 .photos-list {
   display: flex;
+  width: max-content;
   align-items: flex-start;
   gap: 1.25rem;
   padding-inline: 0.625rem;
@@ -336,7 +307,7 @@ body { overflow-x: clip; }
    alternates along the row keeps it from looking like a grid. */
 .photo-card {
   /* A glass card, but without the backdrop blur: behind the strip is the
-     plain page background, so the blur shows nothing, and blurring thirty two
+     plain page background, so the blur shows nothing, and blurring sixteen
      moving cards on every frame would cost a phone real battery. */
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -402,12 +373,9 @@ body { overflow-x: clip; }
   .photos-list { gap: 1rem; padding-inline: 0.5rem; }
 }
 
-/* With reduced motion nothing slides: the copy that exists only for the loop
-   goes away, as does the pause button, and the row scrolls by hand. */
+/* With reduced motion nothing drifts (photos.js checks too): the pause button
+   goes, and the row scrolls by hand. */
 @media (prefers-reduced-motion: reduce) {
-  .photo-strip .photos-reel { animation: none !important; }
-  .photo-strip .photos-viewport { overflow-x: auto !important; }
-  .photos-list[aria-hidden="true"] { display: none; }
   .photos-toggle { display: none; }
   .photo-card { transition: none; }
 }

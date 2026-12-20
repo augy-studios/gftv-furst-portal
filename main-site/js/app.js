@@ -29,6 +29,7 @@ import { renderCalendar, setCalendarMonth } from './calendar.js';
 import { openCon, closeCon, refreshCon } from './detail.js';
 import { renderSpotlight } from './spotlight.js';
 import { initPhotoStrip } from './photos.js';
+import { initSectionLinks, settleArrivalSection } from './section-links.js';
 
 const VIEW_KEY = 'gftv-furst.view';
 const SEARCH_DELAY = 150;
@@ -1050,6 +1051,7 @@ function start() {
   initTheme();
   hydrateIcons();
   initPhotoStrip();
+  initSectionLinks();
   wireModals();
   initThemeModal();
   initUpdateBar();
@@ -1067,6 +1069,7 @@ function start() {
   onData(() => {
     haystacks.clear();
     renderAll();
+    settleArrivalSection();
     if (CON_PATH.test(location.pathname)) {
       routeFromLocation();
     }

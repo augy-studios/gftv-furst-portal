@@ -24,7 +24,7 @@
 //   offline, the cached shell. /con/:id is the home page with a con open, so
 //   it falls back to '/'.
 
-const VERSION = '2026-12-21.7';
+const VERSION = '2026-12-21.8';
 const PREFIX = 'gftv-furst-';
 const CACHE = PREFIX + VERSION;
 const DATA_CACHE = 'furst-data-v1';
@@ -85,6 +85,7 @@ const PRECACHE = [
   '/js/detail.js',
   '/js/spotlight.js',
   '/js/photos.js',
+  '/js/section-links.js',
   // HelloSmile in the home hero and the empty states.
   '/images/hellosmile-256.webp',
   '/images/hellosmile-512.webp',

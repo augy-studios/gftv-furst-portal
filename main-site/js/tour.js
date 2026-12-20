@@ -10,6 +10,7 @@
 
 import { t as translate } from '../assets/i18n/i18n.js';
 import { getData } from './data.js';
+import { cameForSection } from './section-links.js';
 
 const APP_KEY = 'gftv-furst';
 const WELCOME_KEY = `${APP_KEY}.tour.welcome`;
@@ -489,7 +490,7 @@ function whenReady(pageId) {
     return;
   }
   // A deep link came for a thing, not for a welcome.
-  if (location.pathname.startsWith('/con/') || location.search || location.hash.length > 1) {
+  if (location.pathname.startsWith('/con/') || location.search || cameForSection()) {
     return;
   }
   clearInterval(waitTimer);

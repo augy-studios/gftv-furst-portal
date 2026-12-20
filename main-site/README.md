@@ -43,7 +43,8 @@ and `hellosmile-512.webp` are the HelloSmile mascot.
 | --- | --- |
 | `app.js` | Entry point of the home page: filters, search, views, routing, wiring everything below. |
 | `spotlight.js` | The next furcon spotlight at the top of the page: picks the next con to start that is not called off, and shows a countdown ("Starts today", "in 3 days"). |
-| `photos.js` | The home photo strip: the looping reel, its Pause and Play button, pausing on hover, focus, touch and off screen, and standing still with reduced motion. |
+| `photos.js` | The home photo strip: each photo shown once, drifting slowly to the last photo and back with a rest at each end; its Pause and Play button; holding on hover, focus, touch and off screen; standing still with reduced motion. |
+| `section-links.js` | Links to a part of the page (`#week`, `#browse`, Skip to content) scroll there without `#...` showing in the address bar. A notification link that arrives with `#week` or `#updates` still lands there (and again once the list has drawn, unless the visitor has scrolled by then), and the address is then tidied. |
 | `data.js` | Loads `/api/furcons`, keeps the last good copy in localStorage for offline use. |
 | `format.js` | Dates (Singapore conventions, `en-SG` and `zh-SG`), countdowns, status names, country names. |
 | `list.js`, `calendar.js`, `detail.js` | The list view (20 cons a page, with Previous, page numbers and Next under it), the month calendar, and a con's details dialog (with `.ics` download and share). |
