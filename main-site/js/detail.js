@@ -26,7 +26,7 @@ let followingAddress = false;
 // True when this page pushed /con/<id>, so closing can go back instead of adding
 // another history entry.
 let pushed = false;
-let savedTitle = null;
+let titleChanged = false;
 
 // Look a con up by id in the loaded data; null when the data is not loaded yet
 // or no con has that id.
@@ -256,6 +256,7 @@ function renderBody(con) {
     type: 'button',
     'data-follow-id': con.id,
     'aria-pressed': String(following),
+    'aria-label': translate('list.follow-label', { name: con.name }),
   });
   const star = createElement('span', { class: 'icon', 'aria-hidden': 'true', 'data-follow-icon': '' });
   let starIconName = 'star';
@@ -265,7 +266,7 @@ function renderBody(con) {
     followTextKey = 'con.following';
   }
   star.innerHTML = icon(starIconName);
-  follow.append(star, createElement('span', { 'data-follow-text': '', text: translate(followTextKey) }));
+  follow.append(star, createElement('span', { 'data-follow-text': '', 'aria-hidden': 'true', text: translate(followTextKey) }));
   follow.addEventListener('click', () => followAction(con.id));
   actions.append(follow);
   if (con.start) {
@@ -297,6 +298,16 @@ function renderBody(con) {
   syncFollowButtons(body);
 }
 
+// Moves focus to the dialog heading, so a screen reader announces a different edition
+// after the body (and the focused year button in it) was replaced.
+function focusTitle() {
+  const title = document.getElementById('conTitle');
+  if (title) {
+    title.setAttribute('tabindex', '-1');
+    title.focus();
+  }
+}
+
 // Shown when the address names a con that is not in the data.
 function renderMissing() {
   const title = document.getElementById('conTitle');
@@ -317,9 +328,9 @@ function renderMissing() {
 // if this page pushed /con/<id> it steps back, otherwise it replaces the address.
 function afterClose() {
   currentId = null;
-  if (savedTitle !== null) {
-    document.title = savedTitle;
-    savedTitle = null;
+  if (titleChanged) {
+    document.title = translate('meta.title');
+    titleChanged = false;
   }
   if (followingAddress) {
     followingAddress = false;
@@ -344,9 +355,10 @@ export function openCon(id, { push = true, replace = false } = {}) {
   currentId = id;
   if (con) {
     renderBody(con);
-    if (savedTitle === null) {
-      savedTitle = document.title;
+    if (replace) {
+      focusTitle();
     }
+    titleChanged = true;
     document.title = `${con.name} | ${SITE_NAME}`;
   } else {
     renderMissing();

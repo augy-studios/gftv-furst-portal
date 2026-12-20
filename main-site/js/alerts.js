@@ -15,9 +15,9 @@
 // never holds a stale copy.
 
 import { t as translate, onChange, getLocale } from '../assets/i18n/i18n.js';
-import { openModal, toast, escapeHtml } from './ui.js';
+import { openModal, toast, escapeHtml, setBusy } from './ui.js';
 import { icon, hydrateIcons, flag } from './icons.js';
-import { countryName } from './format.js';
+import { countryName, intlLocale, safeCountry } from './format.js';
 import { getFollows } from './follows.js';
 import { getData } from './data.js';
 
@@ -360,6 +360,11 @@ async function putDevice() {
       stopLinkPoll();
     }
     save();
+    if (!linked && !wanted()) {
+      // The link was cut from the bot's side and nothing else is on: forget the device.
+      await api('DELETE', `/devices/${deviceId()}`).catch(() => {});
+      syncBell();
+    }
   }
   return response;
 }
@@ -379,11 +384,22 @@ function scheduleSync() {
   }
   clearTimeout(syncTimer);
   syncTimer = setTimeout(async () => {
+    // Everything may have been switched off during the delay: sending now would
+    // create a device record again.
+    if (!wanted()) {
+      return;
+    }
     try {
       await putDevice();
       render();
     } catch (error) {
       console.warn('alerts sync failed:', error);
+      let problemKey = 'alerts.problem.failed';
+      if (error && error.status === 429) {
+        problemKey = 'alerts.problem.rate';
+      }
+      say(translate(problemKey), 'bad');
+      render();
     }
   }, SYNC_DELAY);
 }
@@ -433,8 +449,22 @@ async function run(action) {
   if (busy) {
     return;
   }
+  // Remember the pressed control: the redraws replace it, and a disabled one cannot hold focus.
+  let pressedId = '';
+  if (body && body.contains(document.activeElement)) {
+    pressedId = document.activeElement.id;
+  }
+  const workingText = translate('alerts.working');
+  say(workingText);
   busy = true;
   render();
+  let pressedButton = null;
+  if (pressedId) {
+    pressedButton = body.querySelector(`#${CSS.escape(pressedId)}`);
+  }
+  if (pressedButton && !pressedButton.matches('.al-switch')) {
+    setBusy(pressedButton, true);
+  }
   try {
     await action();
   } catch (error) {
@@ -446,8 +476,27 @@ async function run(action) {
     say(translate(problemKey), 'bad');
   } finally {
     busy = false;
+    if (statusMessage && statusMessage.text === workingText) {
+      say('');
+    }
     syncBell();
     render();
+    focusAfterAction(pressedId);
+  }
+}
+
+// Gives focus back to the control that was pressed, or to the status line when that
+// control is gone, so keyboard users are not dropped on the page behind the panel.
+function focusAfterAction(pressedId) {
+  let target = null;
+  if (pressedId) {
+    target = body.querySelector(`#${CSS.escape(pressedId)}`);
+  }
+  if (!target || target.disabled) {
+    target = body.querySelector('#alertsStatus');
+  }
+  if (target) {
+    target.focus({ preventScroll: true });
   }
 }
 
@@ -490,6 +539,7 @@ async function enablePush() {
 
 // Turns web push off for this device (Telegram, if linked, keeps working).
 async function disablePush() {
+  clearTimeout(syncTimer);
   await dropSubscription();
   state.push = false;
   save();
@@ -517,6 +567,9 @@ async function linkTelegram() {
     response = await api('POST', `/telegram/link?device=${encodeURIComponent(deviceId())}`);
   } catch (error) {
     state.linking = false;
+    if (!wanted()) {
+      await api('DELETE', `/devices/${deviceId()}`).catch(() => {});
+    }
     throw error;
   }
   state.linkUrl = null;
@@ -535,6 +588,7 @@ async function linkTelegram() {
 // Unlinks Telegram. The chat keeps its own settings on the server side.
 async function unlinkTelegram() {
   stopLinkPoll();
+  clearTimeout(syncTimer);
   await api('DELETE', `/telegram/link?device=${encodeURIComponent(deviceId())}`).catch(() => {});
   state.telegram = false;
   state.linking = false;
@@ -649,28 +703,28 @@ function switchRow(id, labelKey, hintKey, isOn) {
 
 // Every country in the loaded data, plus any already picked, by name in this language.
 function countryOptions(selected) {
-  const codes = new Set(selected);
+  const codes = new Set(selected.filter((code) => safeCountry(code)));
   const data = getData();
   let cons = [];
   if (data && data.cons) {
     cons = data.cons;
   }
   for (const con of cons) {
-    if (con.country) {
+    if (safeCountry(con.country)) {
       codes.add(con.country);
     }
   }
   const locale = getLocale();
   return [...codes]
     .map((code) => ({ code, name: valueOr(countryName(code, locale), code.toUpperCase()) }))
-    .sort((first, second) => first.name.localeCompare(second.name, locale));
+    .sort((first, second) => first.name.localeCompare(second.name, intlLocale(locale)));
 }
 
 // One checkbox row of the country picker.
 function regionOption(code, name, group, isChosen) {
   return `
-      <label class="al-region" data-name="${escapeHtml(name.toLowerCase())}" data-code="${code}">
-        <input type="checkbox" value="${code}" data-region="${group}"${textIf(isChosen, ' checked')}>
+      <label class="al-region" data-name="${escapeHtml(name.toLowerCase())}" data-code="${escapeHtml(code)}">
+        <input type="checkbox" id="al-region-${group}-${escapeHtml(code)}" value="${escapeHtml(code)}" data-region="${group}"${textIf(isChosen, ' checked')}>
         <span class="al-flag" aria-hidden="true">${flag(code)}</span>
         <span>${escapeHtml(name)}</span>
       </label>`;
@@ -880,7 +934,7 @@ function render() {
     statusText = escapeHtml(statusMessage.text);
   }
   body.innerHTML = `
-    <p id="alertsStatus" class="al-status" role="status" aria-live="polite" data-tone="${tone}">${statusText}</p>
+    <p id="alertsStatus" class="al-status" tabindex="-1" role="status" aria-live="polite" data-tone="${tone}">${statusText}</p>
     ${deviceSection()}
     ${prefsSection()}
     ${telegramSection()}

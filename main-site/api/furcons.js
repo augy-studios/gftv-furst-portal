@@ -1,8 +1,8 @@
 // GET /api/furcons: every con, the week lists and the recent change log, in
 // one cacheable answer. The browser never talks to Supabase.
 
-import { ok, route, guard } from './_lib/http.js';
-import { loadCons, readOneLinkSync, toPublicCon, weekLists, syncEntryToCon, sheetUrl, loadRecentChanges } from './_lib/cons.js';
+import { ok, route, guard, fail } from './_lib/http.js';
+import { loadConsCached, readOneLinkSync, toPublicCon, weekLists, syncEntryToCon, sheetUrl, loadRecentChanges } from './_lib/cons.js';
 import { todayInSingapore } from './_lib/dates.js';
 
 // OneLink syncs at 02:00 SGT, so anything older than a day and a half means a
@@ -44,8 +44,14 @@ export default route('furcons', async (request, response) => {
   if (guard(request, response, ['GET'])) {
     return;
   }
+  // This answer has no options. A query string would only give the CDN a new
+  // cache key and force a fresh database scan, so it is refused.
+  if (new URL(request.url, 'http://x').search !== '') {
+    fail(response, 400, 'bad_request');
+    return;
+  }
   const today = todayInSingapore();
-  const [rows, sync, changes] = await Promise.all([loadCons(), readSyncOrNull(), loadRecentChanges()]);
+  const [rows, sync, changes] = await Promise.all([loadConsCached(), readSyncOrNull(), loadRecentChanges()]);
 
   const { fresh, usable } = readSyncWeek(sync, today);
   let week;

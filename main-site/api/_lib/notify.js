@@ -17,7 +17,7 @@
 // field they are stored under. Logs show at most the first 8 characters of it
 // and never a chat id.
 
-import { devices as deviceStore, chats as chatStore, markSent } from './kv.js';
+import { devices as deviceStore, chats as chatStore, markSent, unmarkSent } from './kv.js';
 import { sendPush, pushConfigured } from './push.js';
 import { sendRichTelegram, channelId, telegramConfigured } from './telegram.js';
 import { tServer } from './i18n-server.js';
@@ -38,7 +38,11 @@ import {
   toTelegram,
 } from './messages.js';
 
-const BATCH_SIZE = 50;
+// Recipients served at once. Kept low so Telegram's limit (about 30 messages
+// a second) is not hit.
+const BATCH_SIZE = 20;
+// Telegram refuses messages over 4096 characters; digests are split below this.
+const DIGEST_LENGTH_LIMIT = 3800;
 const PUSH_ICON = '/GFC-192.png';
 const LOG_ID_LENGTH = 8;
 
@@ -46,9 +50,47 @@ function promoUrl() {
   return optionalEnv('FURST_PROMO_URL', DEFAULT_PROMO_URL);
 }
 
-// The start of a recipient id, safe to print in a log.
+// The recipient id as it may be printed in a log: the first few characters of
+// a device hash, and never any part of a chat id.
 function shortId(recipientId) {
-  return String(recipientId).slice(0, LOG_ID_LENGTH + 2);
+  const text = String(recipientId);
+  if (text.startsWith('c:')) {
+    return 'chat';
+  }
+  return text.slice(0, LOG_ID_LENGTH);
+}
+
+// Lets a message be sent again later, after its send failed. A failure to
+// release is only logged: the worst case is one missed message.
+async function releaseClaim(dependencies, key) {
+  try {
+    await dependencies.unmarkSent(key);
+  } catch (error) {
+    console.warn(`[furst] could not release a dedupe key: ${error.message}`);
+  }
+}
+
+// True when the Telegram error says the chat can never be reached again
+// (the user blocked the bot, or the chat no longer exists).
+function isChatGone(error) {
+  return /\b403\b|chat not found/i.test(String(error.message));
+}
+
+// Forgets a chat that can no longer be reached: removes its record and clears
+// the link on its device.
+async function forgetChat(recipient, dependencies) {
+  try {
+    await dependencies.chats.delete(recipient.chatId);
+    if (recipient.deviceKey) {
+      const device = await dependencies.devices.get(recipient.deviceKey);
+      if (device) {
+        device.telegram = null;
+        await dependencies.devices.set(recipient.deviceKey, device);
+      }
+    }
+  } catch (error) {
+    console.warn(`[furst] could not forget an unreachable chat for ${shortId(recipient.id)}: ${error.message}`);
+  }
 }
 
 // Splits a list into groups of `size`.
@@ -58,6 +100,32 @@ function groups(list, size) {
     result.push(list.slice(start, start + size));
   }
   return result;
+}
+
+// Splits cons into groups whose rendered digest stays under the length limit,
+// so Telegram never refuses a long week. `build(group)` renders one group.
+function splitDigest(list, build) {
+  const groupsOfCons = [];
+  let current = [];
+  for (const con of list) {
+    const candidate = [...current, con];
+    if (current.length > 0 && build(candidate).markdown.length > DIGEST_LENGTH_LIMIT) {
+      groupsOfCons.push(current);
+      current = [con];
+    } else {
+      current = candidate;
+    }
+  }
+  groupsOfCons.push(current);
+  return groupsOfCons;
+}
+
+// The dedupe key of one digest part: the first keeps the plain key.
+function digestKey(prefix, today, partIndex) {
+  if (partIndex === 0) {
+    return `${prefix}${today}`;
+  }
+  return `${prefix}${today}:${partIndex}`;
 }
 
 // Digest notice for a Monday, or nothing when no con is in the window.
@@ -70,13 +138,13 @@ function digestItems(prefs, locale, context) {
   if (list.length === 0) {
     return [];
   }
-  return [
-    {
-      key: `digest:${today}`,
-      push: toPush(digestNotice(list, { locale, translate })),
-      telegram: digestTelegram(list, { bilingual: prefs.digestBilingual, locale, translate, promoUrl: textOr(context.promoUrl, DEFAULT_PROMO_URL) }),
-    },
-  ];
+  const promo = textOr(context.promoUrl, DEFAULT_PROMO_URL);
+  const buildTelegram = (group) => digestTelegram(group, { bilingual: prefs.digestBilingual, locale, translate, promoUrl: promo });
+  return splitDigest(list, buildTelegram).map((group, partIndex) => ({
+    key: digestKey('digest:', today, partIndex),
+    push: toPush(digestNotice(group, { locale, translate })),
+    telegram: buildTelegram(group),
+  }));
 }
 
 // Status and date changes of followed cons, one notice per con.
@@ -228,6 +296,9 @@ async function deliver(recipient, context, counts, dependencies) {
       }
       const result = await dependencies.sendPush(recipient.device, { ...item.push, icon: PUSH_ICON }, { deviceKey: recipient.deviceKey });
       counts.push[result] = textOr(counts.push[result], 0) + 1;
+      if (result === 'failed') {
+        await releaseClaim(dependencies, `${recipient.id}:push:${item.key}`);
+      }
       if (result === 'dropped') {
         break;
       }
@@ -245,6 +316,11 @@ async function deliver(recipient, context, counts, dependencies) {
         counts.telegram.failed += 1;
         // The chat id is left out on purpose.
         console.warn(`[furst] telegram send failed for ${shortId(recipient.id)}: ${error.message}`);
+        if (isChatGone(error)) {
+          await forgetChat(recipient, dependencies);
+          break;
+        }
+        await releaseClaim(dependencies, `${recipient.id}:tg:${item.key}`);
       }
     }
   }
@@ -258,16 +334,44 @@ async function postChannel(context, counts, dependencies) {
     return;
   }
   if (context.weekday === 1) {
-    const list = weekendCons(context.cons, context.today);
-    if (list.length > 0 && (await dependencies.markSent(`channel:digest:${context.today}`))) {
-      await dependencies.sendRich(channel, digestHouse(list, { promoUrl: context.promoUrl }));
-      counts.channel.digest = true;
-    }
+    await postChannelDigest(channel, context, counts, dependencies);
   }
   const notable = context.changes.filter((change) => change.kind === 'new' || change.kind === 'status' || change.kind === 'dates');
-  if (notable.length > 0 && (await dependencies.markSent(`channel:changes:${context.today}`))) {
-    await dependencies.sendRich(channel, channelChangesTelegram(notable, { translate: context.translate }));
-    counts.channel.changes = true;
+  if (notable.length > 0) {
+    await postChannelOnce(`channel:changes:${context.today}`, dependencies, async () => {
+      await dependencies.sendRich(channel, channelChangesTelegram(notable, { translate: context.translate }));
+      counts.channel.changes = true;
+    });
+  }
+}
+
+// Runs one channel post at most once a day. A failure is logged and the claim
+// is released, so a re-run can try again and the other post is not skipped.
+async function postChannelOnce(key, dependencies, send) {
+  if (!(await dependencies.markSent(key))) {
+    return;
+  }
+  try {
+    await send();
+  } catch (error) {
+    console.warn(`[furst] channel post failed: ${error.message}`);
+    await releaseClaim(dependencies, key);
+  }
+}
+
+// The Monday digest for the channel, in as many parts as the length limit needs.
+async function postChannelDigest(channel, context, counts, dependencies) {
+  const list = weekendCons(context.cons, context.today);
+  if (list.length === 0) {
+    return;
+  }
+  const build = (group) => digestHouse(group, { promoUrl: context.promoUrl });
+  const parts = splitDigest(list, build);
+  for (const [partIndex, group] of parts.entries()) {
+    await postChannelOnce(digestKey('channel:digest:', context.today, partIndex), dependencies, async () => {
+      await dependencies.sendRich(channel, build(group));
+      counts.channel.digest = true;
+    });
   }
 }
 
@@ -278,6 +382,7 @@ export async function runNotifications({ today, weekday, cons, changes }, overri
     devices: deviceStore,
     chats: chatStore,
     markSent,
+    unmarkSent,
     sendPush,
     sendRich: sendRichTelegram,
     channelId,

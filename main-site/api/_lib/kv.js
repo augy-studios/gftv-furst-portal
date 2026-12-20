@@ -161,10 +161,10 @@ export const linkTokens = {
 // under a hash of the address, so no IP is stored.
 export async function rateLimited(ipAddress, limit) {
   const counterKey = `${PREFIX}:rate:${deviceKey(ipAddress).slice(0, 32)}`;
+  // The expiry is set atomically with the counter's creation, so a failure
+  // between two calls can never leave a counter that lives forever.
+  await redis('SET', counterKey, '0', 'EX', RATE_WINDOW_SECONDS, 'NX');
   const count = Number(await redis('INCR', counterKey));
-  if (count === 1) {
-    await redis('EXPIRE', counterKey, RATE_WINDOW_SECONDS);
-  }
   return count > limit;
 }
 
@@ -176,6 +176,11 @@ export async function takeLock(name, seconds) {
 // Frees a named lock early so the next run does not have to wait for it to expire.
 export async function releaseLock(name) {
   await redis('DEL', `${PREFIX}:lock:${name}`);
+}
+
+// Forgets a markSent claim, so a send that failed can be tried again.
+export async function unmarkSent(key) {
+  await redis('DEL', `${PREFIX}:sent:${key}`);
 }
 
 // Marks a reminder or change as sent to one recipient. True when it was not

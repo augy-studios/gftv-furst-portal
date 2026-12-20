@@ -13,6 +13,9 @@ let fallbackLocale = 'en';
 let storageKey = 'locale';
 let isDebugging = false;
 const changeListeners = new Set();
+// Browser language codes that name a language we ship under another code:
+// Filipino is served as Tagalog, and "in" is the old Indonesian code.
+const LANGUAGE_ALIASES = { fil: 'tl', in: 'id' };
 
 // Prints a warning about a missing key or placeholder, but only while
 // developing on localhost, so visitors never see console noise.
@@ -46,8 +49,27 @@ function findKnownLocale(code) {
   return registry.find((entry) => entry.code.toLowerCase() === String(code).toLowerCase());
 }
 
+// The registry entry for a browser language tag: the tag itself, then its
+// base language ("zh" for "zh-TW"), each also tried through the alias table.
+// Registry codes are bare base languages, so the base match is also the
+// closest-code match of the spec.
+function findForBrowserTag(languageTag) {
+  const lowerTag = languageTag.toLowerCase();
+  const baseLanguage = lowerTag.split('-')[0];
+  const candidates = [lowerTag, LANGUAGE_ALIASES[lowerTag], baseLanguage, LANGUAGE_ALIASES[baseLanguage]];
+  for (const candidate of candidates) {
+    if (candidate) {
+      const match = findKnownLocale(candidate);
+      if (match) {
+        return match;
+      }
+    }
+  }
+  return undefined;
+}
+
 // Chooses the starting language: the saved one first, then the browser's
-// language list (exact tag, then its base such as "zh" for "zh-SG"), then
+// language list (the tag, then its base such as "zh" for "zh-SG", each also through the alias table), then
 // the fallback.
 function detectLocale() {
   const storedCode = readStoredLocale();
@@ -59,13 +81,9 @@ function detectLocale() {
     browserLanguages = navigator.languages;
   }
   for (const languageTag of browserLanguages) {
-    const exactMatch = findKnownLocale(languageTag);
-    if (exactMatch) {
-      return exactMatch.code;
-    }
-    const baseMatch = findKnownLocale(languageTag.split('-')[0]);
-    if (baseMatch) {
-      return baseMatch.code;
+    const match = findForBrowserTag(languageTag);
+    if (match) {
+      return match.code;
     }
   }
   return fallbackLocale;
@@ -154,6 +172,9 @@ export function applyTo(root = document) {
 function applyDocument() {
   const entry = findKnownLocale(activeLocale);
   document.documentElement.lang = activeLocale;
+  if (entry && entry.htmlLang) {
+    document.documentElement.lang = entry.htmlLang;
+  }
   if (entry && entry.dir) {
     document.documentElement.dir = entry.dir;
   } else {

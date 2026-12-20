@@ -21,16 +21,44 @@ export function interpolate(text, parameters = {}) {
   });
 }
 
+// The locale's table, or English for an unknown locale.
+function tableFor(locale) {
+  if (TABLES[locale]) {
+    return TABLES[locale];
+  }
+  return en;
+}
+
+// Finds a text in the locale's table, then in English.
+function findText(table, key) {
+  if (typeof table[key] === 'string') {
+    return table[key];
+  }
+  return en[key];
+}
+
+// With a numeric parameters.count the plural form is used (key.one, key.other
+// and so on), like the browser translate(). Falls back to key.other, then key.
+function pluralKey(locale, key, count) {
+  const category = new Intl.PluralRules(locale).select(count);
+  const table = tableFor(locale);
+  if (typeof findText(table, `${key}.${category}`) === 'string') {
+    return `${key}.${category}`;
+  }
+  if (typeof findText(table, `${key}.other`) === 'string') {
+    return `${key}.other`;
+  }
+  return key;
+}
+
 // Looks up a translated text for a locale and fills in its placeholders.
 export function tServer(locale, key, parameters = {}) {
-  let table = TABLES[locale];
-  if (!table) {
-    table = en;
+  const table = tableFor(locale);
+  let chosenKey = key;
+  if (typeof parameters.count === 'number') {
+    chosenKey = pluralKey(locale, key, parameters.count);
   }
-  let text = table[key];
-  if (typeof text !== 'string') {
-    text = en[key];
-  }
+  const text = findText(table, chosenKey);
   if (typeof text !== 'string') {
     return key;
   }

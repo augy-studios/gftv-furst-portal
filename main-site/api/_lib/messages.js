@@ -12,7 +12,9 @@ export const SITE = 'https://furst.globalfurry.tv';
 export const DEFAULT_PROMO_URL = 'https://gftv.asia/furst';
 
 const ENGLISH_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const LANGUAGE_TAGS = { en: 'en-GB', zh: 'zh-CN', ms: 'ms-MY', ta: 'ta-SG', tl: 'fil-PH', id: 'id-ID' };
+// The same tags as INTL_LOCALES in js/format.js, so push and Telegram format
+// dates and region names the way the site does (Chinese is Singapore Chinese).
+const LANGUAGE_TAGS = { en: 'en-SG', zh: 'zh-SG', ms: 'ms-SG', ta: 'ta-SG', tl: 'fil-PH', id: 'id-ID' };
 const SEPARATOR = '\u2014\u2014';
 const KNOWN_STATUS_SLUGS = ['to-hold', 'completed', 'cancelled', 'deferred', 'closed', 'incoming', 'ongoing'];
 const DIGEST_NAME_LIMIT = 10;
@@ -25,7 +27,8 @@ const LATEST_POSSIBLE_DAY = '9999-99-99';
 // ---------------------------------------------------------------------------
 
 // Returns the value when it is truthy (non-empty text, a number other than 0,
-// an object), otherwise the fallback. Used instead of "value || fallback".
+// an object), otherwise the fallback. Any falsy value (0, false, empty text)
+// counts as missing. Used instead of "value || fallback".
 export function textOr(value, fallback) {
   if (value) {
     return value;
@@ -33,9 +36,9 @@ export function textOr(value, fallback) {
   return fallback;
 }
 
-// Returns the language tag for a locale code, English (UK) when unknown.
-function languageTagFor(locale) {
-  return textOr(LANGUAGE_TAGS[locale], 'en-GB');
+// Returns the language tag for a locale code, English (Singapore) when unknown.
+export function languageTagFor(locale) {
+  return textOr(LANGUAGE_TAGS[locale], 'en-SG');
 }
 
 // Adds days to an ISO date ("2026-12-07") and returns the new ISO date.
@@ -136,7 +139,7 @@ function countryName(code, locale) {
     return '';
   }
   try {
-    const names = new Intl.DisplayNames([textOr(LANGUAGE_TAGS[locale], 'en')], { type: 'region' });
+    const names = new Intl.DisplayNames([languageTagFor(locale)], { type: 'region' });
     return textOr(names.of(String(code).toUpperCase()), '');
   } catch {
     return '';
@@ -274,11 +277,7 @@ export function toTelegram(notice) {
 
 // "N cons this week" notice that opens the week view.
 export function digestNotice(cons, { locale = 'en', translate = missingTranslator, site = SITE } = {}) {
-  let key = 'push.digest.body_other';
-  if (cons.length === 1) {
-    key = 'push.digest.body_one';
-  }
-  const body = translate(locale, key, { count: cons.length });
+  const body = translate(locale, 'push.digest.body', { count: cons.length });
   return makeNotice(translate(locale, 'push.digest.title'), [body], `${site}/#week`, 'digest');
 }
 
@@ -332,13 +331,11 @@ export function newNotice(changes, { locale = 'en', translate = missingTranslato
   if (changes.length > DIGEST_NAME_LIMIT) {
     list = `${list}, ${translate(locale, 'push.new.more', { count: changes.length - DIGEST_NAME_LIMIT })}`;
   }
-  let key = 'push.new.body_other';
   let url = `${site}/#updates`;
   if (changes.length === 1) {
-    key = 'push.new.body_one';
     url = `${site}/con/${changes[0].conId}`;
   }
-  const body = translate(locale, key, { count: changes.length, names: list });
+  const body = translate(locale, 'push.new.body', { count: changes.length, names: list });
   return makeNotice(translate(locale, 'push.new.title'), [body], url, `new-${today}`);
 }
 

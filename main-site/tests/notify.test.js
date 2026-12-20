@@ -7,42 +7,15 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 
+import { tServer } from '../api/_lib/i18n-server.js';
 import { diffCons } from '../api/_lib/diff.js';
 import { digestHouse, digestLocale, digestTelegram, weekendCons, reminderCons, newNotice, plusDays } from '../api/_lib/messages.js';
 import { buildMessages, collectRecipients } from '../api/_lib/notify.js';
 import { handleUpdate, parseCommand, localeFromTelegram, searchCons } from '../api/telegram/webhook.js';
 
-// English strings from the fragment (or the merged en.json once it has them).
-function loadEnglish() {
-  const files = [
-    new URL('../assets/i18n/en.json', import.meta.url),
-    new URL('file:///tmp/claude-0/s/229757975027/scratchpad/i18n-parts/notify.json'),
-  ];
-  const table = {};
-  for (const file of files) {
-    try {
-      Object.assign(table, JSON.parse(readFileSync(file, 'utf8')));
-    } catch {
-      // not there yet
-    }
-  }
-  return table;
-}
-const EN = loadEnglish();
-const translate = (locale, key, parameters = {}) => {
-  let text = key;
-  if (EN[key] !== undefined) {
-    text = EN[key];
-  }
-  return text.replace(/\{(\w+)\}/g, (whole, name) => {
-    if (name in parameters) {
-      return String(parameters[name]);
-    }
-    return whole;
-  });
-};
+// English text whatever the locale, with the real plural rules.
+const translate = (locale, key, parameters = {}) => tServer('en', key, parameters);
 
 const PATAS = { id: '2026-ab12cd34ef', year: 2026, name: 'Patas', region: 'Brazil', country: 'br', status: 'Incoming', start_date: '2026-12-11', end_date: '2026-12-13', date_text: null };
 const FUM = { id: '2026-zz99yy88xx', year: 2026, name: 'Furs Upon Malaysia', region: 'Malaysia', country: 'my', status: 'Incoming', start_date: '2026-12-11', end_date: '2026-12-12', date_text: null };

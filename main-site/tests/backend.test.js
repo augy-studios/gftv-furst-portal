@@ -5,9 +5,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 import { parsePrefs, parseSubscription, parseLocale, isDeviceId, ValidationError, DEFAULT_PREFS } from '../api/_lib/prefs.js';
-import { toPublicCon, weekLists, statusSlug, isUrl, loadRecentChanges, syncEntryToCon, CON_COLUMNS, CHANGE_COLUMNS } from '../api/_lib/cons.js';
+import { clearConsCache, toPublicCon, weekLists, statusSlug, isUrl, loadRecentChanges, syncEntryToCon, CON_COLUMNS, CHANGE_COLUMNS } from '../api/_lib/cons.js';
 import { todayInSingapore, shiftDays, sgWeekday, overlaps } from '../api/_lib/dates.js';
 import { buildCalendar, escapeText, foldLine } from '../api/calendar.js';
 import { devices, chats, linkTokens, rateLimited, markSent, takeLock, keyValueStoreConfigured, deviceKey } from '../api/_lib/kv.js';
@@ -20,7 +21,7 @@ import deviceRoute from '../api/devices/[id].js';
 import telegramLinkRoute from '../api/telegram/link.js';
 import { siteUrl } from '../api/_lib/env.js';
 
-const FIXTURE = '/tmp/claude-0/s/229757975027/scratchpad/fixture/furcons-rows.json';
+const FIXTURE = fileURLToPath(new URL('./fixtures/furcons-rows.json', import.meta.url));
 
 const ROW = (overrides = {}) => ({
   id: '2026-abcdefghij',
@@ -691,6 +692,7 @@ test('GET /api/config answers only flags and public keys', async () => {
 });
 
 test('Supabase reads name their columns (no star) and /api/furcons sends only the page fields', async () => {
+  clearConsCache();
   const selects = [];
   const today = todayInSingapore();
   useTestClient(
@@ -732,4 +734,11 @@ test('Supabase reads name their columns (no star) and /api/furcons sends only th
   assert.deepEqual(Object.keys(body.cons[0]).sort(), conFields);
   assert.deepEqual(Object.keys(body.changes[0]).sort(), ['after', 'at', 'before', 'conId', 'country', 'kind', 'name', 'year']);
   assert.deepEqual(Object.keys(body.changes[0].before).sort(), ['dateText', 'end', 'start', 'status']);
+});
+
+test('every registry locale code has an entry in locales', async () => {
+  const { locales, registry } = await import('../assets/i18n/locales.js');
+  for (const entry of registry) {
+    assert.ok(locales[entry.code], `missing locale table for ${entry.code}`);
+  }
 });

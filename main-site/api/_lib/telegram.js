@@ -8,6 +8,9 @@
 
 import { optionalEnv } from './env.js';
 
+const REQUEST_TIMEOUT_MILLISECONDS = 10_000;
+const MAX_RETRY_WAIT_SECONDS = 10;
+
 // The bot can be used only once both its token and its @username are set:
 // the username builds the t.me deep link the site shows.
 export function telegramConfigured() {
@@ -40,6 +43,31 @@ function describe(error) {
   return String(error);
 }
 
+// Sends one request to the Bot API, giving up after the timeout so a hung
+// connection cannot stall a whole batch.
+function postToBot(token, method, payload) {
+  return fetch(`https://api.telegram.org/bot${token}/${method}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MILLISECONDS),
+  });
+}
+
+// How long Telegram asked us to wait after a 429 answer, from 1 to 10 seconds.
+// The body is read from a copy, so the caller can still read the original.
+async function retryAfterSeconds(response) {
+  const answer = await response.clone().json().catch(() => ({}));
+  let asked = 0;
+  if (answer.parameters) {
+    asked = Number(answer.parameters.retry_after);
+  }
+  if (!Number.isFinite(asked) || asked < 1) {
+    return 1;
+  }
+  return Math.min(asked, MAX_RETRY_WAIT_SECONDS);
+}
+
 // One Bot API call. Returns Telegram's `result`. Throws when the token is
 // missing or Telegram refuses, with the start of its answer in the message.
 export async function callBot(method, payload) {
@@ -47,11 +75,13 @@ export async function callBot(method, payload) {
   if (!token) {
     throw new Error('TELEGRAM_BOT_TOKEN is not set');
   }
-  const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
+  let response = await postToBot(token, method, payload);
+  if (response.status === 429) {
+    // Telegram says how long to wait; wait once, then try again.
+    const waitSeconds = await retryAfterSeconds(response);
+    await new Promise((resolve) => setTimeout(resolve, waitSeconds * 1000));
+    response = await postToBot(token, method, payload);
+  }
   if (!response.ok) {
     const body = await response.text().catch(() => '');
     throw new Error(`telegram ${method} ${response.status}: ${body.slice(0, 200)}`);
@@ -88,18 +118,23 @@ export function answerCallbackQuery(callbackQueryId, text = '', extra = {}) {
   return callBot('answerCallbackQuery', payload);
 }
 
+// characters that Rich Markdown treats as markup, plus "<"
+const MARKDOWN_SPECIAL = /([\\*_~`|[\]#>=<])/g;
+
 // Escape data for Rich Markdown, plus "<" so a stray one cannot open a tag.
 // Literal markup written by the builders is not escaped.
-const MARKDOWN_SPECIAL = /([\\*_~`|[\]#>=<])/g;
 export function escapeMarkdown(text) {
   return String(text).replace(MARKDOWN_SPECIAL, '\\$1');
 }
 
-// TELEGRAM_STAFF_CHAT_ID: a list, separated by commas, spaces or new lines, of
-// numeric chat ids (groups are negative) or @names of public channels.
+// a numeric chat id; groups are negative
 const NUMERIC_CHAT = /^-?\d{1,16}$/;
+// the @name of a public channel
 const NAMED_CHAT = /^@[A-Za-z0-9_]{5,32}$/;
 
+// The chat ids and @names in TELEGRAM_STAFF_CHAT_ID (or in `rawList`), a list
+// separated by commas, spaces or new lines. Bad entries are skipped with a
+// warning; duplicates are dropped.
 export function staffChatTargets(rawList = optionalEnv('TELEGRAM_STAFF_CHAT_ID')) {
   const targets = [];
   let listText = '';

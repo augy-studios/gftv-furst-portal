@@ -19,7 +19,7 @@ import { database, TABLES } from '../_lib/supabase.js';
 import { todayInSingapore, sgWeekday } from '../_lib/dates.js';
 import { loadCons, readOneLinkSync } from '../_lib/cons.js';
 import { takeLock, releaseLock, markSent } from '../_lib/kv.js';
-import { diffCons } from '../_lib/diff.js';
+import { diffCons, judgeDiff } from '../_lib/diff.js';
 import { runNotifications } from '../_lib/notify.js';
 import { notifyStaff } from '../_lib/telegram.js';
 
@@ -152,7 +152,20 @@ async function runDaily(response) {
     throw error;
   }
 
-  const { changes, upserts, firstRun } = diffCons(snapshot, cons);
+  const diff = diffCons(snapshot, cons);
+  const { upserts, firstRun } = diff;
+  let changes = diff.changes;
+  const verdict = judgeDiff(snapshot.length, cons.length, changes);
+  if (verdict.abort) {
+    await alertOnce(`baddiff:${today}`, `daily run stopped, nothing saved or sent: ${verdict.abort}`);
+    send(response, 200, { ok: false, error: 'suspicious_diff' });
+    return;
+  }
+  if (verdict.bulkNew) {
+    // A bulk import (such as a new year tab) is saved without logging or notices.
+    await alertOnce(`bulknew:${today}`, `${changes.length} cons are new at once, so they were saved without notices.`);
+    changes = [];
+  }
   const timestamp = new Date().toISOString();
   const removedCount = await saveChanges(changes, upserts, timestamp);
 

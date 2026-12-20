@@ -20,7 +20,7 @@
   var domains = OFFICIAL_DOMAINS.join(" or ");
 
   var html =
-    '<div class="gov-bar" id="officialBar">' +
+    '<aside class="gov-bar" id="officialBar" aria-label="An official GFTV website" data-i18n-attr="aria-label:official.line-short">' +
       '<div class="gov-bar-inner">' +
         '<img class="gov-bar-mark" src="/gftv-flag.png" alt="" width="24" height="16">' +
         '<p class="gov-bar-line">' +
@@ -37,7 +37,7 @@
           '<div class="gov-bar-point">' +
             '<span data-icon="globe" aria-hidden="true"></span>' +
             '<div>' +
-              '<h2 data-i18n="official.domain-heading">Official GFTV sites end with ' + domains + '</h2>' +
+              '<p class="gov-bar-heading" data-i18n="official.domain-heading">Official GFTV sites end with ' + domains + '</p>' +
               '<p data-i18n="official.domain-body">Read the address from the end, at the last dot before the first single slash. A site ending in anything else is not GFTV, even if the name appears earlier in the address.</p>' +
               '<p><a href="' + TRUSTED_SITES_URL + '" data-i18n="official.trusted-link">The full list of official GFTV sites</a></p>' +
             '</div>' +
@@ -45,13 +45,13 @@
           '<div class="gov-bar-point">' +
             '<span data-icon="lock" aria-hidden="true"></span>' +
             '<div>' +
-              '<h2 data-i18n="official.secure-heading">Secure sites use HTTPS</h2>' +
+              '<p class="gov-bar-heading" data-i18n="official.secure-heading">Secure sites use HTTPS</p>' +
               '<p data-i18n="official.secure-body">Look for a padlock, or https:// at the start of the address. Only share personal details on an official site over a secure connection.</p>' +
             '</div>' +
           '</div>' +
         '</div>' +
       '</div>' +
-    '</div>';
+    '</aside>';
 
   // Insert the bar right where this script tag sits, or at the top of the body
   // if the script tag cannot be found.

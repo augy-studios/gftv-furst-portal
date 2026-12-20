@@ -77,7 +77,7 @@
                 </div>
             </form>
 
-            <ul class="hero-stats" id="heroStats" aria-live="polite">
+            <ul class="hero-stats" id="heroStats">
                 <li class="stat-chip"><strong id="statHold">0</strong><span data-i18n="hero.stat-hold">to hold this year</span></li>
                 <li class="stat-chip"><strong id="statWeek">0</strong><span data-i18n="hero.stat-week">this week</span></li>
                 <li class="stat-chip"><strong id="statCountries">0</strong><span data-i18n="hero.stat-countries">countries</span></li>
@@ -89,7 +89,8 @@
                 <h2 id="weekTitle" data-i18n="week.title">This week</h2>
                 <p class="muted" data-i18n="week.lede">On now, and starting in the next 7 days.</p>
             </div>
-            <div id="weekBody" aria-live="polite">
+            <div id="weekBody" aria-busy="true">
+                <p class="visually-hidden" id="weekLoading" role="status" data-i18n="a11y.loading">Loading</p>
                 <h3 class="week-sub hidden" id="weekOngoingTitle" data-i18n="week.ongoing">On now</h3>
                 <ul class="con-list week-list" id="weekOngoing">
                     <li class="con-card glass-card skeleton delayed" aria-hidden="true"></li>
@@ -138,7 +139,8 @@
                 </div>
             </div>
 
-            <div id="listView" class="browse-view" role="tabpanel" aria-labelledby="tabList">
+            <div id="listView" class="browse-view" role="tabpanel" aria-labelledby="tabList" aria-busy="true">
+                <p class="visually-hidden" id="listLoading" role="status" data-i18n="a11y.loading">Loading</p>
                 <ul class="con-list" aria-hidden="true" id="listSkeleton">
                     <li class="con-card glass-card skeleton delayed"></li>
                     <li class="con-card glass-card skeleton delayed"></li>
@@ -157,7 +159,7 @@
                 <h2 id="updatesTitle" data-i18n="updates.title">Recent updates</h2>
                 <p class="muted" data-i18n="updates.lede">New furcons and changes to status or dates from the last 45 days.</p>
             </div>
-            <ul class="updates-list glass-card" id="updatesList" aria-live="polite"></ul>
+            <ul class="updates-list glass-card" id="updatesList"></ul>
             <p class="muted hidden" id="updatesEmpty" data-i18n="updates.empty">No recent changes.</p>
             <div class="show-more-row hidden" id="updatesMoreRow">
                 <button class="btn" type="button" id="updatesMore" data-i18n="updates.show-more">Show more updates</button>

@@ -85,14 +85,27 @@ async function fetchFromNetwork(force) {
   if (!body || body.ok === false || !Array.isArray(body.cons)) {
     throw new Error('furcons: unexpected response');
   }
-  return body;
+  // The service worker marks an answer it replayed from its saved copy.
+  const fromSavedCopy = response.headers.get('X-Furst-Cache') === 'offline';
+  return { body, fromSavedCopy };
 }
 
 // Tries the network first. If that fails, falls back to the saved copy and marks it
 // offline. Throws the original error only when there is no saved copy either.
 async function loadFromNetworkOrCache(force) {
   try {
-    const body = await fetchFromNetwork(force);
+    const { body, fromSavedCopy } = await fetchFromNetwork(force);
+    if (fromSavedCopy) {
+      // Old data: keep the time it was really saved, and do not overwrite the copy.
+      const saved = readCache();
+      let savedAt = null;
+      if (saved) {
+        savedAt = saved.savedAt;
+      }
+      const staleData = { ...shape(body), offline: true, savedAt };
+      publish(staleData);
+      return staleData;
+    }
     const data = { ...shape(body), offline: navigator.onLine === false, savedAt: Date.now() };
     writeCache(data);
     publish(data);
@@ -102,7 +115,10 @@ async function loadFromNetworkOrCache(force) {
     if (!saved) {
       throw error;
     }
-    const data = { ...saved, offline: true };
+    // Offline only when the device says so; any other failure (a server error, a
+    // malformed reply) shows the saved copy as stale instead.
+    const offline = navigator.onLine === false;
+    const data = { ...saved, offline, stale: !offline };
     publish(data);
     return data;
   }

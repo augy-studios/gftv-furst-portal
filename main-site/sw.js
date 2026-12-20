@@ -24,7 +24,7 @@
 //   offline, the cached shell. /con/:id is the home page with a con open, so
 //   it falls back to '/'.
 
-const VERSION = '2026-12-20.3';
+const VERSION = '2026-12-21.1';
 const PREFIX = 'gftv-furst-';
 const CACHE = PREFIX + VERSION;
 const DATA_CACHE = 'furst-data-v1';
@@ -255,6 +255,18 @@ function offlineJson() {
   });
 }
 
+// A copy of a saved answer with a header telling the page it is old data
+// served because the network could not be reached.
+function markAsSaved(savedResponse) {
+  const headers = new Headers(savedResponse.headers);
+  headers.set('X-Furst-Cache', 'offline');
+  return new Response(savedResponse.body, {
+    status: savedResponse.status,
+    statusText: savedResponse.statusText,
+    headers,
+  });
+}
+
 // The convention list: the network first, remembering each good answer, and
 // the saved one when there is no network.
 async function furconsNetworkFirst(event, request) {
@@ -268,7 +280,7 @@ async function furconsNetworkFirst(event, request) {
   } catch {
     const savedResponse = await cache.match(request.url);
     if (savedResponse) {
-      return savedResponse;
+      return markAsSaved(savedResponse);
     }
     return offlineJson();
   }

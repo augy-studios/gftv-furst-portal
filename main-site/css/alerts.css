@@ -101,6 +101,7 @@
   background: var(--bg);
   color: var(--text);
 }
+.al-reg-search::placeholder { color: var(--text-muted-strong); opacity: 1; }
 .al-reg-search:focus-visible { outline: 2px solid var(--focus-ring, var(--brand-dark)); outline-offset: 1px; }
 .al-reg-actions { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin: 0.4rem 0; }
 .al-reg-list { max-height: 14rem; overflow-y: auto; border-top: 1px solid var(--border); }
@@ -116,7 +117,7 @@
 .al-region:hover { background: var(--surface-hover); }
 .al-region input { width: 18px; height: 18px; flex: none; accent-color: var(--brand-dark); }
 .al-flag { display: inline-flex; width: 24px; flex: none; }
-.al-flag img { width: 24px; height: auto; border-radius: 2px; }
+.al-flag img { width: 24px; height: auto; border-radius: calc(var(--radius-sm) / 2); }
 .al-reg-empty { padding: 0.5rem 0.25rem; font-size: 0.875rem; color: var(--text-muted); }
 
 /* Header bell: a dot when anything is on. */
@@ -139,4 +140,10 @@
 
 @media (prefers-reduced-motion: reduce) {
   .al-track, .al-track::after { transition: none; }
+}
+
+/* On the --danger fill the default spinner border would vanish. */
+.btn-danger .spinner {
+  border-color: color-mix(in srgb, var(--danger-on) 30%, transparent);
+  border-top-color: var(--danger-on);
 }

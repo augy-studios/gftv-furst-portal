@@ -19,7 +19,7 @@ import { initTour, mountTourReplay } from './tour.js';
 import { loadData, getData, onData } from './data.js';
 import { getFollows, onFollowsChange, isFollowing } from './follows.js';
 import {
-  statusSlug, statusKey, localToday, addDays, lastDay, dayNumber, conSort, countryName, fold,
+  statusSlug, statusKey, localToday, addDays, lastDay, dayNumber, conSort, countryName, fold, intlLocale,
   isCalledOff, safeUrl, formatRange,
 } from './format.js';
 import {
@@ -306,7 +306,7 @@ function openFromUi(id) {
 // week, and how many countries appear in the data.
 function renderStats(data) {
   const locale = getLocale();
-  const numberFormat = new Intl.NumberFormat(locale);
+  const numberFormat = new Intl.NumberFormat(intlLocale(locale));
   const year = Number(today.slice(0, 4));
   const hold = data.cons.filter((con) => con.year === year && HOLD_SLUGS.includes(statusSlug(con.status))).length;
   const weekCons = weekLists(data.cons);
@@ -440,7 +440,7 @@ function relativeTime(iso) {
   const seconds = Math.round((when.getTime() - Date.now()) / 1000);
   let formatter;
   try {
-    formatter = new Intl.RelativeTimeFormat(getLocale(), { numeric: 'auto' });
+    formatter = new Intl.RelativeTimeFormat(intlLocale(getLocale()), { numeric: 'auto' });
   } catch {
     formatter = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
   }
@@ -595,7 +595,7 @@ function renderFooter(data) {
     if (!Number.isNaN(when.getTime())) {
       let text;
       try {
-        text = new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(when);
+        text = new Intl.DateTimeFormat(intlLocale(getLocale()), { dateStyle: 'medium', timeStyle: 'short' }).format(when);
       } catch {
         text = when.toLocaleString();
       }
@@ -820,6 +820,17 @@ function routeFromLocation() {
 // Loading
 // ---------------------------------------------------------------------------
 
+// Loading is over: drop the busy flags and the screen reader "Loading" lines.
+function finishLoading() {
+  for (const [regionId, statusId] of [['weekBody', 'weekLoading'], ['listView', 'listLoading']]) {
+    elementById(regionId).removeAttribute('aria-busy');
+    const status = document.getElementById(statusId);
+    if (status) {
+      status.remove();
+    }
+  }
+}
+
 // Fetch the data. On failure show the error box and empty the week cards.
 async function load({ force = false } = {}) {
   elementById('browseError').classList.add('hidden');
@@ -827,8 +838,10 @@ async function load({ force = false } = {}) {
     await loadData({ force });
     loadFailed = false;
     lastLoad = Date.now();
+    finishLoading();
   } catch {
     loadFailed = true;
+    finishLoading();
     const skeleton = elementById('listSkeleton');
     if (skeleton) {
       skeleton.classList.add('hidden');
@@ -904,6 +917,7 @@ function start() {
   setView(state.view, { persist: false });
 
   onData(() => {
+    haystacks.clear();
     renderAll();
     if (CON_PATH.test(location.pathname)) {
       routeFromLocation();
@@ -930,17 +944,7 @@ function start() {
     if (loadFailed) {
       return;
     }
-    initTour({
-      page: 'home',
-      steps: [
-        { el: '#searchForm', key: 'tour.home.search' },
-        { el: '#week', key: 'tour.home.week' },
-        { el: '#viewTabs', key: 'tour.home.views' },
-        { el: '#week .con-follow, #listView .con-follow', key: 'home.tour-star' },
-        { el: '#alertsBtn', key: 'tour.home.alerts' },
-        { el: '#themeBtn', key: 'home.tour-theme' },
-      ],
-    });
+    initTour({ page: 'home' });
   });
 }
 

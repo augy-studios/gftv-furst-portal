@@ -14,13 +14,16 @@ import { t as translate, getLocale } from '../assets/i18n/i18n.js';
 import { icon } from './icons.js';
 import { createElement } from './ui.js';
 import {
-  parseDay, toIsoDay, addDays, dayNumber, localToday, formatMonth, formatDay, statusSlug,
+  intlLocale, parseDay, toIsoDay, addDays, dayNumber, localToday, formatMonth, formatDay, statusSlug,
 } from './format.js';
 import { conCard, syncFollowButtons } from './list.js';
 
 const states = new WeakMap();
 const MAX_CHIPS = 3;
 const MAX_DOTS = 4;
+// A dot's shape as well as its colour tells the status: round is the usual, square is
+// called off or put off, so colour is never the only cue.
+const DOT_RADIUS = { cancelled: '0', closed: '0', deferred: '2px', 'to-hold': '2px' };
 
 // 'YYYY-MM-DD' to 'YYYY-MM'.
 function monthOf(iso) {
@@ -125,27 +128,12 @@ function draw(container, state, locale, today) {
   }
   state.focus = focus;
 
-  // Header: previous, the month, next, today.
-  const title = createElement('h3', {
-    class: 'cal-title',
-    id: 'calTitle',
-    'aria-live': 'polite',
-    text: formatMonth(month, locale),
-  });
-  const previousButton = navButton('chevron-left', translate('cal.prev'), () => goToMonth(container, state, -1));
-  const nextButton = navButton('chevron-right', translate('cal.next'), () => goToMonth(container, state, 1));
-  const todayButton = createElement('button', { class: 'btn btn-small cal-today', type: 'button', text: translate('cal.today') });
-  todayButton.addEventListener('click', () => {
-    state.month = monthOf(today);
-    state.focus = today;
-    state.refocus = false;
-    draw(container, state, locale, today);
-  });
-  const head = createElement('div', { class: 'cal-head' }, [
-    createElement('div', { class: 'cal-nav' }, [previousButton, nextButton]),
-    title,
-    todayButton,
-  ]);
+  // Header (kept between draws so focus and the live month title survive).
+  const shell = ensureShell(container, state);
+  shell.title.textContent = formatMonth(month, locale);
+  shell.previousButton.setAttribute('aria-label', translate('cal.prev'));
+  shell.nextButton.setAttribute('aria-label', translate('cal.next'));
+  shell.todayButton.textContent = translate('cal.today');
 
   // Weekday names, Monday first. 2024-01-01 was a Monday.
   const weekdays = createElement('div', { class: 'cal-row cal-weekdays', role: 'row' });
@@ -154,8 +142,8 @@ function draw(container, state, locale, today) {
     let short = '';
     let long = '';
     try {
-      short = new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' }).format(date);
-      long = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(date);
+      short = new Intl.DateTimeFormat(intlLocale(locale), { weekday: 'short', timeZone: 'UTC' }).format(date);
+      long = new Intl.DateTimeFormat(intlLocale(locale), { weekday: 'long', timeZone: 'UTC' }).format(date);
     } catch {
       short = String(weekdayIndex + 1);
       long = short;
@@ -191,10 +179,14 @@ function draw(container, state, locale, today) {
     }
   });
 
-  const panel = createElement('div', { class: 'cal-day', id: 'calDay', 'aria-live': 'polite' });
-  fillDayPanel(panel, state, locale, today);
-
-  container.replaceChildren(head, grid, panel);
+  shell.panel.replaceChildren();
+  fillDayPanel(shell.panel, state, locale, today);
+  if (shell.grid) {
+    shell.grid.replaceWith(grid);
+  } else {
+    shell.head.after(grid);
+  }
+  shell.grid = grid;
 
   if (state.refocus) {
     state.refocus = false;
@@ -205,9 +197,38 @@ function draw(container, state, locale, today) {
   }
 }
 
-// An icon-only step button; the label is for screen readers.
-function navButton(iconName, label, handler) {
-  const button = createElement('button', { class: 'icon-btn cal-step', type: 'button', 'aria-label': label });
+// The parts of the calendar that stay on the page between draws: the header with its
+// buttons and live month title, and the live selected-day panel. Changing them in
+// place keeps keyboard focus on the buttons and lets screen readers announce changes.
+function ensureShell(container, state) {
+  if (state.shell && state.shell.head.parentNode === container) {
+    return state.shell;
+  }
+  const title = createElement('h3', { class: 'cal-title', id: 'calTitle', 'aria-live': 'polite' });
+  const previousButton = navButton('chevron-left', () => goToMonth(container, state, -1));
+  const nextButton = navButton('chevron-right', () => goToMonth(container, state, 1));
+  const todayButton = createElement('button', { class: 'btn btn-small cal-today', type: 'button' });
+  todayButton.addEventListener('click', () => {
+    const today = todayFrom(state.options);
+    state.month = monthOf(today);
+    state.focus = today;
+    state.refocus = false;
+    draw(container, state, getLocale(), today);
+  });
+  const head = createElement('div', { class: 'cal-head' }, [
+    createElement('div', { class: 'cal-nav' }, [previousButton, nextButton]),
+    title,
+    todayButton,
+  ]);
+  const panel = createElement('div', { class: 'cal-day', id: 'calDay', 'aria-live': 'polite' });
+  container.replaceChildren(head, panel);
+  state.shell = { head, title, previousButton, nextButton, todayButton, panel, grid: null };
+  return state.shell;
+}
+
+// An icon-only step button; its label is set on each draw.
+function navButton(iconName, handler) {
+  const button = createElement('button', { class: 'icon-btn cal-step', type: 'button' });
   button.innerHTML = icon(iconName);
   button.addEventListener('click', handler);
   return button;
@@ -220,6 +241,12 @@ function goToMonth(container, state, step) {
   state.focus = null;
   state.refocus = false;
   draw(container, state, getLocale(), todayFrom(state.options));
+}
+
+// The distinct statuses of a day's cons in words, for the cell's accessible label.
+function statusSummary(cons) {
+  const slugs = [...new Set(cons.map((con) => statusSlug(con.status)))];
+  return slugs.map((slug) => translate(`status.${slug}`)).join(', ');
 }
 
 // One day of the grid: its number, the status-coloured chips and dots for the
@@ -243,6 +270,7 @@ function dayCell(iso, month, cons, { focus, today, selected, locale }) {
   let label = formatDay(iso, locale);
   if (cons.length) {
     label += `, ${translate('browse.count', { count: cons.length })}`;
+    label += `, ${statusSummary(cons)}`;
   }
   // Roving tabindex: only the focused day is a tab stop.
   let tabIndex = '-1';
@@ -272,7 +300,12 @@ function dayCell(iso, month, cons, { focus, today, selected, locale }) {
   }
   const dots = createElement('span', { class: 'cal-dots', 'aria-hidden': 'true' });
   cons.slice(0, MAX_DOTS).forEach((con) => {
-    dots.append(createElement('span', { class: `cal-dot status-${statusSlug(con.status)}` }));
+    const slug = statusSlug(con.status);
+    const dot = createElement('span', { class: `cal-dot status-${slug}` });
+    if (DOT_RADIUS[slug]) {
+      dot.style.borderRadius = DOT_RADIUS[slug];
+    }
+    dots.append(dot);
   });
   cell.append(chips, dots);
   return cell;

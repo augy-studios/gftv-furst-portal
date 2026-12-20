@@ -28,10 +28,9 @@ function valueOrDefault(value, fallbackValue) {
 }
 
 const port = Number(valueOrDefault(process.env.PORT, 4173));
-const fixturePath = valueOrDefault(
-  process.env.FURST_FIXTURE,
-  '/tmp/claude-0/s/229757975027/scratchpad/fixture/furcons-rows.json',
-);
+// The committed sample of the furcon table, used when FURST_FIXTURE is not set.
+const defaultFixturePath = fileURLToPath(new URL('../tests/fixtures/furcons-rows.json', import.meta.url));
+const fixturePath = valueOrDefault(process.env.FURST_FIXTURE, defaultFixturePath);
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',

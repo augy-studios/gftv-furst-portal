@@ -49,9 +49,18 @@ function updateReady() {
   return false;
 }
 
+// Moves focus to the main content, so dismissing the bar does not leave
+// keyboard focus on a removed button.
+function focusPageStart() {
+  const main = document.getElementById('main');
+  if (main) {
+    main.focus();
+  }
+}
+
 // Draws, updates or removes the update bar to match the current state:
 // hidden when nothing is waiting or the person said "Not now", otherwise
-// shown with Reload and Not now buttons (disabled while updating).
+// shown with Reload and Not now buttons (marked aria-disabled while updating, so focus is kept).
 function render() {
   const existing = document.querySelector('.update-notice');
 
@@ -76,8 +85,16 @@ function render() {
   let updateButtonState = '';
   let laterButtonState = '';
   if (updating) {
-    updateButtonState = 'disabled aria-busy="true"';
-    laterButtonState = 'disabled';
+    updateButtonState = 'aria-disabled="true" aria-busy="true"';
+    laterButtonState = 'aria-disabled="true"';
+  }
+  // The markup is rewritten, so remember which button had focus and give it back.
+  let focusedSelector = null;
+  if (existing && existing.contains(document.activeElement)) {
+    focusedSelector = '[data-sw-update]';
+    if (document.activeElement.hasAttribute('data-sw-later')) {
+      focusedSelector = '[data-sw-later]';
+    }
   }
   bar.innerHTML = `
     <div class="update-notice-inner">
@@ -94,9 +111,17 @@ function render() {
   bar.querySelector('[data-sw-update]').addEventListener('click', applyUpdate);
 
   bar.querySelector('[data-sw-later]').addEventListener('click', () => {
+    if (updating) {
+      return;
+    }
     dismissed = true;
     render();
+    focusPageStart();
   });
+
+  if (focusedSelector) {
+    bar.querySelector(focusedSelector).focus();
+  }
 
   if (!existing) {
     // The official banner is permanent chrome and stays topmost; the notice

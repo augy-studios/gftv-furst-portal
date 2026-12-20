@@ -3,12 +3,14 @@
 // All-day events: DTEND is exclusive, so it is the last day plus one.
 
 import { query, route, guard, fail } from './_lib/http.js';
-import { loadCons, toPublicCon, statusSlug } from './_lib/cons.js';
+import { loadConsCached, toPublicCon, statusSlug } from './_lib/cons.js';
 import { todayInSingapore, shiftDays } from './_lib/dates.js';
+import { tServer } from './_lib/i18n-server.js';
+import { isConId, parseLocale } from './_lib/prefs.js';
 
 const MAX_IDS = 200;
 const MAX_COUNTRIES = 60;
-const ID_RE = /^[0-9]{4}-[a-z0-9]{10}(-[a-z0-9]{1,8})?$/;
+const COUNTRY_CODE_PATTERN = /^[a-z]{2}$/;
 
 // RFC 5545 TEXT escaping: backslash, semicolon, comma, and line breaks.
 export function escapeText(text) {
@@ -45,12 +47,14 @@ function compact(isoDate) {
   return isoDate.replace(/-/g, '');
 }
 
-function stamp(now) {
+// The moment in iCalendar UTC form, for example 20261220T120000Z.
+function icsTimestamp(now) {
   return now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 }
 
 // cons are public Cons (start/end). Cons without a start date are skipped.
-export function buildCalendar(cons, now = new Date()) {
+// locale picks the language of the labels (English when it is not supported).
+export function buildCalendar(cons, now = new Date(), locale = 'en') {
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -58,7 +62,7 @@ export function buildCalendar(cons, now = new Date()) {
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     'X-WR-CALNAME:GFTV FURST',
-    'X-WR-CALDESC:Furry conventions worldwide from GFTV FURST',
+    `X-WR-CALDESC:${escapeText(tServer(locale, 'calendar.description'))}`,
   ];
   for (const con of cons) {
     if (!con.start) {
@@ -68,11 +72,11 @@ export function buildCalendar(cons, now = new Date()) {
     if (con.end && con.end >= con.start) {
       end = con.end;
     }
-    let statusText = 'Unknown';
+    const description = [];
     if (con.status) {
-      statusText = con.status;
+      const statusLabel = tServer(locale, `status.${statusSlug(con.status)}`);
+      description.push(tServer(locale, 'calendar.status', { status: statusLabel }));
     }
-    const description = [`Status: ${statusText}`];
     if (con.link) {
       description.push(con.link);
     }
@@ -81,7 +85,7 @@ export function buildCalendar(cons, now = new Date()) {
     }
     lines.push('BEGIN:VEVENT');
     lines.push(`UID:${con.id}@furst.globalfurry.tv`);
-    lines.push(`DTSTAMP:${stamp(now)}`);
+    lines.push(`DTSTAMP:${icsTimestamp(now)}`);
     lines.push(`DTSTART;VALUE=DATE:${compact(con.start)}`);
     lines.push(`DTEND;VALUE=DATE:${compact(shiftDays(end, 1))}`);
     lines.push(`SUMMARY:${escapeText(con.name)}`);
@@ -127,13 +131,19 @@ export default route('calendar', async (request, response) => {
   }
   const ids = splitList(query(request, 'ids'));
   const countries = splitList(query(request, 'countries'));
-  if (ids.length > MAX_IDS || countries.length > MAX_COUNTRIES || ids.some((id) => !ID_RE.test(id)) || countries.some((code) => !/^[a-z]{2}$/.test(code))) {
+  const locale = parseLocale(query(request, 'lang'));
+  // A request is bad when a list is too long or an entry is not shaped like an id or a country code.
+  const tooManyIds = ids.length > MAX_IDS;
+  const tooManyCountries = countries.length > MAX_COUNTRIES;
+  const hasBadId = ids.some((id) => !isConId(id));
+  const hasBadCountry = countries.some((code) => !COUNTRY_CODE_PATTERN.test(code));
+  if (tooManyIds || tooManyCountries || hasBadId || hasBadCountry) {
     fail(response, 400, 'bad_request');
     return;
   }
 
   const today = todayInSingapore();
-  const rows = await loadCons();
+  const rows = await loadConsCached();
   const wanted = rows.filter((row) => {
     if (!row.start_date) {
       return false;
@@ -164,5 +174,5 @@ export default route('calendar', async (request, response) => {
   response.setHeader('Content-Disposition', 'inline; filename="gftv-furst.ics"');
   response.setHeader('Cache-Control', 'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400');
   response.setHeader('X-Content-Type-Options', 'nosniff');
-  response.end(buildCalendar(wanted.map(toPublicCon)));
+  response.end(buildCalendar(wanted.map(toPublicCon), new Date(), locale));
 });

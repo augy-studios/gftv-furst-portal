@@ -32,7 +32,7 @@ import { optionalEnv } from '../_lib/env.js';
 import { safeEqual } from '../_lib/crypto.js';
 import { parsePrefs, parseLocale, isConId, LOCALES, MAX_FOLLOWS } from '../_lib/prefs.js';
 import { todayInSingapore } from '../_lib/dates.js';
-import { weekendCons, digestTelegram, formatDates, DEFAULT_PROMO_URL } from '../_lib/messages.js';
+import { weekendCons, digestTelegram, formatDates, languageTagFor, DEFAULT_PROMO_URL } from '../_lib/messages.js';
 import { escapeMarkdown } from '../_lib/telegram.js';
 
 const SEARCH_LIMIT = 8;
@@ -150,12 +150,8 @@ function conLine(con, locale, translate) {
   const dates = formatDates(con.start_date, con.end_date, con.date_text, locale, translate);
   let place = textOr(con.region, '');
   if (con.country) {
-    let displayLocale = locale;
-    if (locale === 'tl') {
-      displayLocale = 'fil';
-    }
     try {
-      place = textOr(new Intl.DisplayNames([displayLocale], { type: 'region' }).of(String(con.country).toUpperCase()), place);
+      place = textOr(new Intl.DisplayNames([languageTagFor(locale)], { type: 'region' }).of(String(con.country).toUpperCase()), place);
     } catch {
       // keep the region as the sheet wrote it
     }
@@ -397,9 +393,19 @@ async function startCommand(argument, session, dependencies) {
     target = await dependencies.devices.get(deviceKey);
   }
   if (!target) {
-    return session.say('bot.start.bad_token');
+    return session.say('bot.start.bad-token');
   }
-  // One chat per device: release the previous one.
+  // One chat per device, and one device per chat: release the chat's previous
+  // device, so it no longer sends to this chat.
+  if (record.device && record.device !== deviceKey) {
+    const previousDevice = await dependencies.devices.get(record.device);
+    if (previousDevice && String(previousDevice.telegram) === key) {
+      previousDevice.telegram = null;
+      previousDevice.updatedAt = new Date().toISOString();
+      await dependencies.devices.set(record.device, previousDevice);
+    }
+  }
+  // Release the target device's previous chat.
   if (target.telegram && String(target.telegram) !== key) {
     const previousChat = await dependencies.chats.get(String(target.telegram));
     if (previousChat && previousChat.device === deviceKey) {
@@ -502,7 +508,7 @@ async function weekCommand(rows, today, session, dependencies) {
   if (list.length === 0) {
     return session.say('bot.week.empty');
   }
-  const message = digestTelegram(list, { bilingual: session.prefs.digestBilingual, locale: session.locale, t: session.translate, promoUrl: dependencies.promoUrl });
+  const message = digestTelegram(list, { bilingual: session.prefs.digestBilingual, locale: session.locale, translate: session.translate, promoUrl: dependencies.promoUrl });
   return session.rich(message);
 }
 
@@ -596,7 +602,7 @@ function settingsRich(prefs, locale, linked, translate) {
     [translate(locale, 'bot.label.changes'), onOff(prefs.changes, translate, locale)],
     [translate(locale, 'bot.label.reminders'), onOff(prefs.reminders, translate, locale)],
     [translate(locale, 'bot.label.new'), onOff(prefs.newCons, translate, locale)],
-    [translate(locale, 'bot.label.newRegions'), textOr(prefs.newRegions.join(', '), everywhere)],
+    [translate(locale, 'bot.label.new-regions'), textOr(prefs.newRegions.join(', '), everywhere)],
     [translate(locale, 'bot.label.following'), String(prefs.follows.length)],
     [translate(locale, 'bot.label.language'), locale],
   ];
@@ -634,7 +640,7 @@ async function handleCallback(callbackQuery, dependencies) {
     locale = record.locale;
   }
   if (!record) {
-    return answer(translate(locale, 'bot.callback.start_first'));
+    return answer(translate(locale, 'bot.callback.start-first'));
   }
   if (record.device && (await dependencies.devices.get(record.device))) {
     return answer(translate(locale, 'bot.managed'));
@@ -673,6 +679,13 @@ async function handleCallback(callbackQuery, dependencies) {
   await flipButton(callbackQuery, message, follow, conId, locale, dependencies);
 }
 
+// A button whose text starts with a label and a colon, such as "Follow: Name",
+// gets a new label and a new callback, keeping the text after the colon.
+function relabelButton(button, label, callbackData) {
+  const textAfterLabel = String(button.text).replace(/^[^:]*:\s*/, '');
+  return { text: `${label}: ${textAfterLabel}`, callback_data: callbackData };
+}
+
 // Flips the tapped button so the keyboard shows the new state.
 async function flipButton(callbackQuery, message, follow, conId, locale, dependencies) {
   if (!message.reply_markup || !message.reply_markup.inline_keyboard) {
@@ -685,14 +698,13 @@ async function flipButton(callbackQuery, message, follow, conId, locale, depende
     nextAction = 'u';
   }
   const label = dependencies.translate(locale, labelKey);
-  const rowsOut = message.reply_markup.inline_keyboard.map((row) => row.map((button) => {
+  const updatedKeyboardRows = message.reply_markup.inline_keyboard.map((row) => row.map((button) => {
     if (button.callback_data !== callbackQuery.data) {
       return button;
     }
-    const rest = String(button.text).replace(/^[^:]*:\s*/, '');
-    return { text: `${label}: ${rest}`, callback_data: `${nextAction}:${conId}` };
+    return relabelButton(button, label, `${nextAction}:${conId}`);
   }));
-  await quietly(dependencies.telegram.callBot('editMessageReplyMarkup', { chat_id: message.chat.id, message_id: message.message_id, reply_markup: { inline_keyboard: rowsOut } }));
+  await quietly(dependencies.telegram.callBot('editMessageReplyMarkup', { chat_id: message.chat.id, message_id: message.message_id, reply_markup: { inline_keyboard: updatedKeyboardRows } }));
 }
 
 // The real dependencies, imported on demand so tests need none of them.

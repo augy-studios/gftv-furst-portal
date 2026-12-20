@@ -111,3 +111,25 @@ export function diffCons(snapshotRows, currentRows) {
   }
   return { changes, upserts, firstRun: false };
 }
+
+// A day with more removed cons than this share of the snapshot, or more than
+// MAX_REMOVED_ROWS, is treated as a bad sync rather than real news.
+const MAX_REMOVED_SHARE = 0.2;
+const MAX_REMOVED_ROWS = 50;
+// More new cons than this in one day is a bulk import (a new year tab), not news.
+const MAX_NEW_ROWS = 40;
+
+// Decides whether a diff is safe to log and announce. Returns
+// { abort: reason or null, bulkNew: true when the new cons are a bulk import }.
+// An aborted run changes nothing; a bulk import saves the snapshot silently.
+export function judgeDiff(snapshotCount, currentCount, changes) {
+  if (snapshotCount > 0 && currentCount === 0) {
+    return { abort: 'the con list is empty but the snapshot is not (a bad sync?)', bulkNew: false };
+  }
+  const removedCount = changes.filter((change) => change.kind === 'removed').length;
+  if (removedCount > MAX_REMOVED_ROWS || removedCount > snapshotCount * MAX_REMOVED_SHARE) {
+    return { abort: `${removedCount} cons would be removed at once (a bad sync?)`, bulkNew: false };
+  }
+  const newCount = changes.filter((change) => change.kind === 'new').length;
+  return { abort: null, bulkNew: newCount > MAX_NEW_ROWS };
+}

@@ -86,6 +86,30 @@ export async function loadCons() {
   return allRows;
 }
 
+// loadCons answers for the public routes can be a minute old. Without this,
+// an attacker who varies the query string misses the CDN cache every time and
+// makes a full table scan each time.
+const CACHED_CONS_SECONDS = 60;
+let cachedCons = null;
+let cachedConsAt = 0;
+
+// Like loadCons, but reuses the last answer for up to a minute. Only for
+// public read routes; the cron and the bot need fresh rows and use loadCons.
+export async function loadConsCached(nowMilliseconds = Date.now()) {
+  const age = nowMilliseconds - cachedConsAt;
+  if (cachedCons && age >= 0 && age < CACHED_CONS_SECONDS * 1000) {
+    return cachedCons;
+  }
+  cachedCons = await loadCons();
+  cachedConsAt = nowMilliseconds;
+  return cachedCons;
+}
+
+// Forgets the remembered answer, so the next loadConsCached reads the database.
+export function clearConsCache() {
+  cachedCons = null;
+}
+
 // OneLink's last sync result, or null when there is none yet.
 export async function readOneLinkSync() {
   const { data, error } = await database().from(TABLES.onelinkSettings).select('value').eq('key', SYNC_SETTING).maybeSingle();
@@ -98,7 +122,7 @@ export async function readOneLinkSync() {
   return data.value;
 }
 
-// Text, or the fallback when the value is empty.
+// The value, or the fallback when the value is falsy (empty text, 0, false, null).
 function textOr(value, fallback) {
   if (value) {
     return value;
@@ -106,9 +130,9 @@ function textOr(value, fallback) {
   return fallback;
 }
 
-// The public shape of a con from its parts. `info` is a link when it is an
-// http(s) address; otherwise it is free text and goes out as `note`.
-function buildCon(fields, info) {
+// The public shape of a con from its parts. `linkOrNote` is the sheet's free-text
+// Info column: a link when it is an http(s) address; otherwise it is free text and goes out as `note`.
+function buildCon(fields, linkOrNote) {
   const con = {
     id: fields.id,
     year: fields.year,
@@ -123,17 +147,18 @@ function buildCon(fields, info) {
     coverage: textOr(fields.coverage, null),
     link: null,
   };
-  if (isUrl(info)) {
-    con.link = info;
-  } else if (info) {
-    con.note = info;
+  if (isUrl(linkOrNote)) {
+    con.link = linkOrNote;
+  } else if (linkOrNote) {
+    con.note = linkOrNote;
   }
   return con;
 }
 
-function cleanInfo(info) {
-  if (typeof info === 'string') {
-    return info.trim();
+// The sheet's Info column as trimmed text, or '' when it is not text.
+function cleanLinkOrNote(linkOrNote) {
+  if (typeof linkOrNote === 'string') {
+    return linkOrNote.trim();
   }
   return '';
 }
@@ -155,7 +180,7 @@ export function toPublicCon(row) {
       online: row.online,
       coverage: row.coverage,
     },
-    cleanInfo(row.info)
+    cleanLinkOrNote(row.info)
   );
 }
 
@@ -222,7 +247,7 @@ export function syncEntryToCon(entry) {
       online: entry.online,
       coverage: entry.coverage,
     },
-    cleanInfo(entry.info)
+    cleanLinkOrNote(entry.info)
   );
 }
 

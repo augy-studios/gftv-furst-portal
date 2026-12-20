@@ -1,3 +1,94 @@
-# pwa-furstgftv
-Augy Studios PWA sites furstgftv
-Note: The `/api` folder is meant for Vercel serverless functions. Remove if not required.
+# main-site
+
+The Vercel project for GFTV FURST at furst.globalfurry.tv. Static HTML, CSS
+and ES modules with no build step, plus Node serverless functions under
+`api/`. Setup, environment variables, Vercel KV, VAPID keys, the cron and the
+Telegram bot are in the [project README](../README.md).
+
+## Pages
+
+| URL | File | Script |
+| --- | --- | --- |
+| `/` | `index.html` | `js/app.js` |
+| `/con/<id>` | `index.html` (rewrite in `vercel.json`), opens that con's details | `js/app.js`, `js/detail.js` |
+| `/?view=calendar` | `index.html`, opens on the calendar | `js/app.js`, `js/calendar.js` |
+| `/privacy` | `privacy.html` | `js/privacy.js` |
+
+Both pages share the same head, official bar, header, theme modal and footer.
+Change them on both together.
+
+## Browser modules (`js/`)
+
+| File | What it does |
+| --- | --- |
+| `app.js` | Entry point of the home page: filters, search, views, routing, wiring everything below. |
+| `data.js` | Loads `/api/furcons`, keeps the last good copy in localStorage for offline use. |
+| `format.js` | Dates (Singapore conventions, `en-SG` and `zh-SG`), countdowns, status names, country names. |
+| `list.js`, `calendar.js`, `detail.js` | The list view, the month calendar, and a con's details dialog (with `.ics` download and share). |
+| `follows.js` | The cons this browser follows (localStorage, up to 200). |
+| `alerts.js` | The notifications panel: web push, what to send, Telegram linking, test, turn off. |
+| `tour.js` | The first-visit page tour (`docs/page-tour-spec.md`). |
+| `theme.js`, `prepaint.js`, `theme-modal.js` | Colour theme and light, dark or time-based mode (`docs/gftv-theme.md`). |
+| `official-bar.js`, `update-bar.js` | The official GFTV bar and the "new version ready" bar. |
+| `icons.js`, `ui.js`, `analytics.js` | Inline SVG icons and flags, dialogs and toasts, Google Analytics. |
+
+Language files and the switcher are in `assets/i18n/`. English (`en.json`) is
+the source of truth; `zh` is Singapore Chinese (华文), plus `ms`, `ta`, `tl` and
+`id`. Every file has exactly the same keys; `npm run check-i18n` checks it.
+Server messages (push notifications and the Telegram bot) use the same files
+through `api/_lib/i18n-server.js`.
+
+## API (`api/`)
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/furcons` | Every con, this week's cons and recent changes, from OneLink's table. Only the fields the page uses. |
+| `GET /api/config` | Whether web push and Telegram are set up, the VAPID public key, the bot's username. |
+| `PUT /api/devices/:id` | Save this browser's notification choices (and push subscription). Answers only `{ ok, prefs, telegramLinked }`. |
+| `DELETE /api/devices/:id` | Forget this browser entirely. |
+| `POST /api/devices/:id?action=test` | Send a test notification to this browser and its linked Telegram chat. |
+| `POST`, `DELETE /api/telegram/link?device=:id` | Make a one-time Telegram link, or unlink. |
+| `GET /api/calendar.ics?ids=...` or `?countries=...` | A calendar feed of upcoming cons. |
+| `POST /api/telegram/webhook` | Telegram updates. Refused without the webhook secret. |
+| `GET /api/cron/daily` | The daily job, 09:00 Singapore time. Refused without `CRON_SECRET`. |
+
+The device id a browser sends is its private key: the server only ever stores
+a SHA-256 hash of it, and every device route reads or changes only the record
+for that key. No route lists or searches other devices or chats. Shared code
+lives in `api/_lib/`.
+
+## Telegram bot commands
+
+`/start`, `/help`, `/week`, `/search <name>`, `/follow <name>`,
+`/unfollow <name>`, `/following`, `/digest on|off`, `/bilingual on|off`,
+`/changes on|off`, `/reminders on|off`, `/new on|off`,
+`/regions <country codes>|all`, `/settings`, `/language <code>`, `/unlink`,
+`/stop`, and `/chatid` (for setting up staff alerts). A chat linked from the
+site follows the choices made on the site; `/unlink` lets it manage its own.
+`scripts/telegram-setup.mjs` registers the webhook and the command menu.
+
+## Offline
+
+`sw.js` precaches every page, script, style, language file, the font and the
+icons. `/api/furcons` is fetched network first and falls back to the last
+copy; flags are saved the first time they are shown. A new version never
+takes over by itself: the update bar asks first (`docs/update-bar-spec.md`).
+**Bump `VERSION` in `sw.js` on every change to the site**, or nobody is told
+about it. `npm run check-sw` checks the precache list and the waiting rule.
+
+## GFTV specifications followed
+
+`docs/gftv-theme.md` (with the Proxima Nova and time-based mode retrofits),
+`docs/gftv-official.md`, `docs/update-bar-spec.md`, `docs/page-tour-spec.md`,
+`docs/i18n-retrofit-spec.md`, and `docs/telethon-richmessage-retrofit.md`
+(adapted to the Bot API for the webhook bot).
+
+## Scripts
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Local server on port 4173 with production headers, data from `tests/fixtures/`. |
+| `npm test` | Unit tests for the API, notifications and the bot. |
+| `npm run check-sw` | Service worker checks. |
+| `npm run check-i18n` | Language files have identical keys. |
+| `node scripts/telegram-setup.mjs` | Point the bot at the webhook and set its commands. |

@@ -90,7 +90,8 @@ async function deleteDevice(response, key) {
   const existing = await devices.get(key);
   if (existing && existing.telegram) {
     const chat = await chats.get(String(existing.telegram));
-    if (chat) {
+    // Only release the chat if it is still linked to this device.
+    if (chat && chat.device === key) {
       chat.device = null;
       chat.updatedAt = new Date().toISOString();
       await chats.set(String(existing.telegram), chat);

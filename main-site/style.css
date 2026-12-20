@@ -258,6 +258,7 @@ img, svg { display: block; max-width: 100%; }
 
 /* A skeleton that is also .delayed runs both: the fade after 250ms, then the
    pulse. One animation property would otherwise let the fade replace it. */
+.con-card.skeleton { border-radius: var(--radius); }
 .skeleton.delayed {
   animation: gftv-fade-in 180ms ease 250ms both, gftv-pulse 1.4s ease-in-out 430ms infinite;
 }
@@ -463,7 +464,7 @@ body { display: flex; flex-direction: column; min-height: 100dvh; }
   padding-top: max(0.1875rem, env(safe-area-inset-top));
   white-space: nowrap;
 }
-.gov-bar-mark { width: 24px; height: 16px; flex: none; border-radius: 2px; }
+.gov-bar-mark { width: 24px; height: 16px; flex: none; border-radius: calc(var(--radius-sm) / 2); }
 .gov-bar-line { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .gov-bar-toggle {
   display: inline-flex;
@@ -494,7 +495,7 @@ body { display: flex; flex-direction: column; min-height: 100dvh; }
 .gov-bar-point { display: flex; gap: 0.75rem; }
 .gov-bar-point > .icon { margin-top: 0.1rem; color: var(--brand-text); }
 .gov-bar-point > .icon svg { width: 20px; height: 20px; }
-.gov-bar-point h2 { font-size: 0.9375rem; font-weight: 600; color: var(--text); margin-bottom: 0.25rem; }
+.gov-bar-point .gov-bar-heading { font-size: 0.9375rem; font-weight: 600; color: var(--text); margin-bottom: 0.25rem; }
 .gov-bar-point p + p { margin-top: 0.35rem; }
 
 @media (max-width: 640px) {
@@ -502,7 +503,7 @@ body { display: flex; flex-direction: column; min-height: 100dvh; }
   .gov-bar-line { font-size: 0.75rem; }
 }
 .gov-bar-line-short { display: none; }
-@media (max-width: 360px) {
+@media (max-width: 480px) {
   /* Shorter line rather than a second row, per the banner spec. */
   .gov-bar-line-long { display: none; }
   .gov-bar-line-short { display: inline; }
@@ -607,7 +608,7 @@ body { display: flex; flex-direction: column; min-height: 100dvh; }
 /* A hairline round the flag, so white edges (Indonesia, India) still show
    against a light row. */
 .lang-option .lang-flag { display: inline-flex; flex: none; }
-.lang-option .lang-flag img { width: 24px; height: 18px; border-radius: 3px; box-shadow: 0 0 0 1px var(--border); }
+.lang-option .lang-flag img { width: 24px; height: 18px; border-radius: calc(var(--radius-sm) / 2); box-shadow: 0 0 0 1px var(--border); }
 .lang-option .lang-check { visibility: hidden; color: var(--brand-text); }
 .lang-option[aria-selected="true"] .lang-check { visibility: visible; }
 .lang-option .lang-check svg { width: 18px; height: 18px; }
@@ -867,6 +868,19 @@ button.text-link { padding: 0; }
   transition: opacity var(--motion) ease, transform var(--motion) ease, visibility 0s var(--motion);
 }
 
+/* Screen-reader-only live region: the toast text is written here so it is announced. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* footer */
 .site-footer {
   padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom));
@@ -894,5 +908,5 @@ button.text-link { padding: 0; }
 .hidden:not(.modal-backdrop):not(.toast) { display: none !important; }
 
 /* Flags are images (flag() in js/icons.js): fixed 4:3 box with no layout shift. */
-.flag { display: inline-block; width: 24px; height: 18px; border-radius: 3px; object-fit: cover; box-shadow: 0 0 0 1px var(--border); vertical-align: -3px; }
-.lang-option .lang-flag img { width: 24px; height: 18px; border-radius: 3px; box-shadow: 0 0 0 1px var(--border); }
+.flag { display: inline-block; width: 24px; height: 18px; border-radius: calc(var(--radius-sm) / 2); object-fit: cover; box-shadow: 0 0 0 1px var(--border); vertical-align: -3px; }
+.lang-option .lang-flag img { width: 24px; height: 18px; border-radius: calc(var(--radius-sm) / 2); box-shadow: 0 0 0 1px var(--border); }

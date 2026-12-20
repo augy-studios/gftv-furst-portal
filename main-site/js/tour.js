@@ -31,7 +31,6 @@ const DEFAULT_TOURS = {
   home: [
     { selector: '#searchForm', key: 'tour.home.search' },
     { selector: '#week', key: 'tour.home.week' },
-    { selector: '#viewTabs', key: 'tour.home.views' },
     { selector: '#followingOnly', key: 'tour.home.follow' },
     { selector: '#alertsBtn', key: 'tour.home.alerts' },
     { selector: '[data-tour-replay]', key: 'tour.home.replay' },
@@ -107,18 +106,9 @@ function isVisible(element) {
   return box.width > 0 && box.height > 0 && getComputedStyle(element).visibility !== 'hidden';
 }
 
-// The CSS selector of a step. Older callers wrote it under the short name "el", so
-// that is still understood until every caller says "selector".
-function selectorOf(step) {
-  if (step.selector) {
-    return step.selector;
-  }
-  return step['el'];
-}
-
 // The first visible element matching a step's selector, or null.
 function targetOf(step) {
-  const matches = [...document.querySelectorAll(selectorOf(step))];
+  const matches = [...document.querySelectorAll(step.selector)];
   const visibleMatch = matches.find(isVisible);
   if (visibleMatch) {
     return visibleMatch;
@@ -163,7 +153,9 @@ function build() {
   document.body.appendChild(layer);
   layer.querySelector('.tour-skip').addEventListener('click', end);
   layer.querySelector('.tour-next').addEventListener('click', next);
-  layer.addEventListener('keydown', handleKey);
+  // On the document, not the layer: a click on the dim moves focus to the body, and the
+  // keys must keep working from there.
+  document.addEventListener('keydown', handleKey);
   window.addEventListener('resize', place);
   window.addEventListener('scroll', place, true);
 }
@@ -171,6 +163,9 @@ function build() {
 // Escape ends the tour, the arrow key in reading direction moves on, and Tab stays
 // between the two buttons.
 function handleKey(event) {
+  if (!layer || layer === true) {
+    return;
+  }
   // Arrow keys follow reading direction: in right-to-left the way on is the left arrow.
   let forwardKey = 'ArrowRight';
   if (document.documentElement.dir === 'rtl') {
@@ -191,15 +186,35 @@ function handleKey(event) {
       stepSize = buttons.length - 1;
     }
     event.preventDefault();
+    // From outside the buttons (focusedIndex -1) the first press lands on the first button.
     buttons[(focusedIndex + stepSize) % buttons.length].focus({ preventScroll: true });
   }
+}
+
+// The step's element, looked up again when the page was redrawn since the tour started
+// and the stored one is no longer in the document. Null when it is gone.
+function liveTarget(step) {
+  if (step.target && step.target.isConnected) {
+    return step.target;
+  }
+  step.target = targetOf(step);
+  return step.target;
 }
 
 // Shows one step: scrolls its element into view, writes its line, updates the dots
 // and the button label, then places the card and arrow.
 function show(stepIndex) {
   currentStepIndex = stepIndex;
-  const element = steps[stepIndex].target;
+  const element = liveTarget(steps[stepIndex]);
+  if (!element) {
+    // Its element vanished: move past this step, or end if it was the last.
+    if (stepIndex < steps.length - 1) {
+      show(stepIndex + 1);
+    } else {
+      end();
+    }
+    return;
+  }
   // A tall element is shown from its top, so its top edge isn't lost.
   const isTall = element.getBoundingClientRect().height > innerHeight * 0.6;
   let scrollAlignment = 'center';
@@ -344,10 +359,14 @@ function place() {
     return;
   }
   const step = steps[currentStepIndex];
-  if (!step || !step.target || !step.target.isConnected) {
+  if (!step) {
     return;
   }
-  const box = step.target.getBoundingClientRect();
+  const target = liveTarget(step);
+  if (!target) {
+    return;
+  }
+  const box = target.getBoundingClientRect();
   const hole = layer.querySelector('.tour-hole');
   Object.assign(hole.style, {
     left: `${box.left - HOLE_PADDING}px`,
@@ -419,6 +438,7 @@ function end() {
   if (currentPage && !isReplaying) {
     markSeen(currentPage);
   }
+  document.removeEventListener('keydown', handleKey);
   window.removeEventListener('resize', place);
   window.removeEventListener('scroll', place, true);
   if (layer && layer !== true) {

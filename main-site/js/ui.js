@@ -3,6 +3,7 @@
 // page re-implements focus trapping or error sentences.
 
 import { t as translate, getLocale } from '../assets/i18n/i18n.js';
+import { intlLocale } from './format.js';
 
 // ---------------------------------------------------------------------------
 // Dialogs
@@ -141,21 +142,49 @@ export function wireModals() {
 }
 
 // ---------------------------------------------------------------------------
-// Toast: one at a time, announced through role="status" without moving focus.
+// Toast: one at a time. The visible bubble is hidden from screen readers; the
+// text is announced through a separate always-present role="status" region,
+// so it is read even though the bubble itself fades in and out.
 // ---------------------------------------------------------------------------
 
 let toastTimer = null;
+let announceTimer = null;
+// Long enough to read a sentence, and for an error to be noticed.
+const TOAST_MILLISECONDS = 4000;
+// Gap between clearing the live region and filling it, so the same text
+// said twice is announced twice.
+const ANNOUNCE_DELAY_MILLISECONDS = 50;
 
-// Shows a short message at the bottom of the page for a couple of seconds.
-export function toast(message, milliseconds = 2200) {
+// The permanently rendered, visually hidden live region the toast text is
+// announced through.
+function getAnnouncer() {
+  let announcer = document.getElementById('toastAnnouncer');
+  if (!announcer) {
+    announcer = document.createElement('div');
+    announcer.id = 'toastAnnouncer';
+    announcer.className = 'sr-only';
+    announcer.setAttribute('role', 'status');
+    document.body.appendChild(announcer);
+  }
+  return announcer;
+}
+
+// Shows a short message at the bottom of the page and announces it.
+export function toast(message, milliseconds = TOAST_MILLISECONDS) {
   let toastElement = document.getElementById('toast');
   if (!toastElement) {
     toastElement = document.createElement('div');
     toastElement.id = 'toast';
     toastElement.className = 'toast hidden';
-    toastElement.setAttribute('role', 'status');
+    toastElement.setAttribute('aria-hidden', 'true');
     document.body.appendChild(toastElement);
   }
+  const announcer = getAnnouncer();
+  announcer.textContent = '';
+  clearTimeout(announceTimer);
+  announceTimer = setTimeout(() => {
+    announcer.textContent = message;
+  }, ANNOUNCE_DELAY_MILLISECONDS);
   clearTimeout(toastTimer);
   toastElement.textContent = message;
   // Reading offsetHeight forces a layout first, so a new toast still fades in.
@@ -260,7 +289,7 @@ export function formatNumber(value) {
   if (!number) {
     number = 0;
   }
-  return new Intl.NumberFormat(getLocale()).format(number);
+  return new Intl.NumberFormat(intlLocale(getLocale())).format(number);
 }
 
 // A date and time in the reader's locale, or an empty string for no value.
@@ -268,7 +297,7 @@ export function formatDate(value) {
   if (!value) {
     return '';
   }
-  return new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+  return new Intl.DateTimeFormat(intlLocale(getLocale()), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 }
 
 // Escapes text so it can be placed inside HTML markup safely.
