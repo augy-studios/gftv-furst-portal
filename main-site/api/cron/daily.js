@@ -23,46 +23,58 @@ import { diffCons } from '../_lib/diff.js';
 import { runNotifications } from '../_lib/notify.js';
 import { notifyStaff } from '../_lib/telegram.js';
 
-const LOCK = 'daily';
+const LOCK_NAME = 'daily';
 const LOCK_SECONDS = 900;
-const CHUNK = 500;
+const WRITE_CHUNK_SIZE = 500;
+const SNAPSHOT_PAGE_SIZE = 1000;
+const MAX_SNAPSHOT_ROWS = 20_000;
 const STALE_HOURS = 36;
-const MISSING_TABLE = new Set(['42P01', 'PGRST205']);
+const MISSING_TABLE_CODES = new Set(['42P01', 'PGRST205']);
 const STATE_COLUMNS = 'id, year, name, region, country, status, start_date, end_date, date_text';
 
+// Splits a list into pieces of at most `size`.
 function chunks(list, size) {
-  const out = [];
-  for (let i = 0; i < list.length; i += size) {
-    out.push(list.slice(i, i + size));
+  const pieces = [];
+  for (let start = 0; start < list.length; start += size) {
+    pieces.push(list.slice(start, start + size));
   }
-  return out;
+  return pieces;
 }
 
-// Every row of the snapshot, in pages of 1000.
+// Every row of the snapshot, in pages.
 async function loadSnapshot() {
-  const all = [];
-  for (let offset = 0; offset < 20_000; offset += 1000) {
-    const { data, error } = await database().from(TABLES.conState).select(STATE_COLUMNS).order('id').range(offset, offset + 999);
+  const allRows = [];
+  for (let offset = 0; offset < MAX_SNAPSHOT_ROWS; offset += SNAPSHOT_PAGE_SIZE) {
+    const { data, error } = await database()
+      .from(TABLES.conState)
+      .select(STATE_COLUMNS)
+      .order('id')
+      .range(offset, offset + SNAPSHOT_PAGE_SIZE - 1);
     if (error) {
       throw error;
     }
-    const rows = data || [];
-    all.push(...rows);
-    if (rows.length < 1000) {
+    let rows = [];
+    if (data) {
+      rows = data;
+    }
+    allRows.push(...rows);
+    if (rows.length < SNAPSHOT_PAGE_SIZE) {
       break;
     }
   }
-  return all;
+  return allRows;
 }
 
 // One staff alert per problem per day, so a broken sync does not nag hourly.
 async function alertOnce(key, text) {
   console.warn(`[furst] ${text}`);
-  if (await markSent(`alert:${key}`, 86400).catch(() => true)) {
+  const isNew = await markSent(`alert:${key}`, 86400).catch(() => true);
+  if (isNew) {
     await notifyStaff(`FURST: ${text}`);
   }
 }
 
+// Warns staff when OneLink's own sync is missing, failing or stale.
 async function checkSync(today) {
   const sync = await readOneLinkSync();
   if (!sync) {
@@ -72,84 +84,116 @@ async function checkSync(today) {
   if (sync.lastError) {
     await alertOnce(`syncerror:${today}`, `OneLink furcon sync reports an error: ${String(sync.lastError).slice(0, 200)}`);
   }
-  const fetched = sync.fetchedAt ? new Date(sync.fetchedAt).getTime() : 0;
-  if (!fetched || Date.now() - fetched > STALE_HOURS * 3600 * 1000) {
-    await alertOnce(`syncstale:${today}`, `OneLink furcon sync is stale (last fetched ${sync.fetchedAt || 'never'}).`);
+  let fetchedMilliseconds = 0;
+  if (sync.fetchedAt) {
+    fetchedMilliseconds = new Date(sync.fetchedAt).getTime();
+  }
+  if (!fetchedMilliseconds || Date.now() - fetchedMilliseconds > STALE_HOURS * 3600 * 1000) {
+    let lastFetched = 'never';
+    if (sync.fetchedAt) {
+      lastFetched = sync.fetchedAt;
+    }
+    await alertOnce(`syncstale:${today}`, `OneLink furcon sync is stale (last fetched ${lastFetched}).`);
   }
 }
 
-export default route('cron/daily', async (request, response) => {
-  const secret = optionalEnv('CRON_SECRET');
-  const given = String(request.headers.authorization || '');
-  if (!secret || !safeEqual(given, `Bearer ${secret}`)) {
-    return send(response, 401, { ok: false });
-  }
-  if (!(await takeLock(LOCK, LOCK_SECONDS))) {
-    return send(response, 200, { ok: true, skipped: 'locked' });
-  }
-  try {
-    const today = todayInSingapore();
-    const weekday = sgWeekday();
-    await checkSync(today).catch((error) => console.warn(`[furst] sync check: ${error.message}`));
-
-    const cons = await loadCons();
-    let snapshot;
-    try {
-      snapshot = await loadSnapshot();
-    } catch (error) {
-      if (MISSING_TABLE.has(error.code)) {
-        await alertOnce(`migration:${today}`, 'gftvfurst_con_state is missing: run migrations/001_gftvfurst_schema.sql. No changes or notifications were sent.');
-        return send(response, 200, { ok: false, error: 'migration_missing' });
-      }
+// Writes the change log rows and the new snapshot, and drops removed cons from
+// the snapshot. Only the columns the tables need are sent.
+async function saveChanges(changes, upserts, timestamp) {
+  const client = database();
+  const logRows = changes.map((change) => ({
+    con_id: change.conId,
+    kind: change.kind,
+    name: change.name,
+    year: change.year,
+    country: change.country,
+    before: change.before,
+    after: change.after,
+  }));
+  for (const piece of chunks(logRows, WRITE_CHUNK_SIZE)) {
+    const { error } = await client.from(TABLES.changes).insert(piece);
+    if (error) {
       throw error;
     }
+  }
+  for (const piece of chunks(upserts, WRITE_CHUNK_SIZE)) {
+    const stateRows = piece.map((row) => ({ ...row, updated_at: timestamp }));
+    const { error } = await client.from(TABLES.conState).upsert(stateRows, { onConflict: 'id' });
+    if (error) {
+      throw error;
+    }
+  }
+  const removedIds = changes.filter((change) => change.kind === 'removed').map((change) => change.conId);
+  for (const piece of chunks(removedIds, WRITE_CHUNK_SIZE)) {
+    const { error } = await client.from(TABLES.conState).delete().in('id', piece);
+    if (error) {
+      throw error;
+    }
+  }
+  return removedIds.length;
+}
 
-    const { changes, upserts, firstRun } = diffCons(snapshot, cons);
-    const db = database();
+// The daily run itself, once the lock is held.
+async function runDaily(response) {
+  const today = todayInSingapore();
+  const weekday = sgWeekday();
+  await checkSync(today).catch((error) => console.warn(`[furst] sync check failed: ${error.message}`));
 
-    if (changes.length > 0) {
-      const rows = changes.map((c) => ({ con_id: c.conId, kind: c.kind, name: c.name, year: c.year, country: c.country, before: c.before, after: c.after }));
-      for (const part of chunks(rows, CHUNK)) {
-        const { error } = await db.from(TABLES.changes).insert(part);
-        if (error) {
-          throw error;
-        }
-      }
+  const cons = await loadCons();
+  let snapshot;
+  try {
+    snapshot = await loadSnapshot();
+  } catch (error) {
+    if (MISSING_TABLE_CODES.has(error.code)) {
+      await alertOnce(`migration:${today}`, 'gftvfurst_con_state is missing: run migrations/001_gftvfurst_schema.sql. No changes or notifications were sent.');
+      send(response, 200, { ok: false, error: 'migration_missing' });
+      return;
     }
-    const stamp = new Date().toISOString();
-    for (const part of chunks(upserts, CHUNK)) {
-      const { error } = await db.from(TABLES.conState).upsert(part.map((row) => ({ ...row, updated_at: stamp })), { onConflict: 'id' });
-      if (error) {
-        throw error;
-      }
-    }
-    const removed = changes.filter((c) => c.kind === 'removed').map((c) => c.conId);
-    for (const part of chunks(removed, CHUNK)) {
-      const { error } = await db.from(TABLES.conState).delete().in('id', part);
-      if (error) {
-        throw error;
-      }
-    }
+    throw error;
+  }
 
-    let counts = null;
-    try {
-      counts = await runNotifications({ today, weekday, cons, changes });
-    } catch (error) {
-      await notifyStaff(`FURST: notifications failed: ${error.message}`);
-      console.error('[furst] notifications:', error.message);
-    }
+  const { changes, upserts, firstRun } = diffCons(snapshot, cons);
+  const timestamp = new Date().toISOString();
+  const removedCount = await saveChanges(changes, upserts, timestamp);
 
-    const summary = { at: stamp, today, weekday, cons: cons.length, firstRun, changes: changes.length, upserts: upserts.length, removed: removed.length, notified: counts };
-    const { error: summaryError } = await db.from(TABLES.settings).upsert({ key: 'daily_run', value: summary, updated_at: stamp }, { onConflict: 'key' });
-    if (summaryError) {
-      console.warn('[furst] daily_run summary:', summaryError.message);
-    }
-    console.log('[furst] daily:', JSON.stringify(summary));
-    return send(response, 200, { ok: true, ...summary });
+  let counts = null;
+  try {
+    counts = await runNotifications({ today, weekday, cons, changes });
+  } catch (error) {
+    await notifyStaff(`FURST: notifications failed: ${error.message}`);
+    console.error('[furst] notifications failed:', error.message);
+  }
+
+  const summary = { at: timestamp, today, weekday, cons: cons.length, firstRun, changes: changes.length, upserts: upserts.length, removed: removedCount, notified: counts };
+  const { error: summaryError } = await database().from(TABLES.settings).upsert({ key: 'daily_run', value: summary, updated_at: timestamp }, { onConflict: 'key' });
+  if (summaryError) {
+    console.warn('[furst] daily_run summary not saved:', summaryError.code);
+  }
+  console.log('[furst] daily:', JSON.stringify(summary));
+  send(response, 200, { ok: true, ...summary });
+}
+
+// Only Vercel Cron, holding CRON_SECRET, may start the run.
+export default route('cron/daily', async (request, response) => {
+  const secret = optionalEnv('CRON_SECRET');
+  let given = '';
+  if (request.headers.authorization) {
+    given = String(request.headers.authorization);
+  }
+  if (!secret || !safeEqual(given, `Bearer ${secret}`)) {
+    send(response, 401, { ok: false });
+    return;
+  }
+  if (!(await takeLock(LOCK_NAME, LOCK_SECONDS))) {
+    send(response, 200, { ok: true, skipped: 'locked' });
+    return;
+  }
+  try {
+    await runDaily(response);
   } catch (error) {
     await notifyStaff(`FURST daily cron failed: ${error.message}`);
     throw error;
   } finally {
-    await releaseLock(LOCK).catch(() => {});
+    await releaseLock(LOCK_NAME).catch(() => {});
   }
 });

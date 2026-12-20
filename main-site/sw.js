@@ -24,7 +24,7 @@
 //   offline, the cached shell. /con/:id is the home page with a con open, so
 //   it falls back to '/'.
 
-const VERSION = '2026-12-20.1';
+const VERSION = '2026-12-20.3';
 const PREFIX = 'gftv-furst-';
 const CACHE = PREFIX + VERSION;
 const DATA_CACHE = 'furst-data-v1';
@@ -83,7 +83,7 @@ const PRECACHE = [
   '/js/detail.js',
 ];
 
-// A redirected response cannot be served to a navigation, so store a clean copy.
+// Downloads a file for the precache. A redirected response cannot be served to a navigation, so store a clean copy.
 async function fetchForCache(url) {
   const response = await fetch(url, { cache: 'no-cache' });
   if (!response.ok) {
@@ -111,9 +111,9 @@ self.addEventListener('activate', (event) => {
   // Delete the app shell caches of earlier versions. Only names that start
   // with PREFIX are touched, so the saved convention list and flags stay.
   event.waitUntil(
-    caches.keys().then((keys) =>
+    caches.keys().then((cacheNames) =>
       Promise.all(
-        keys
+        cacheNames
           .filter((cacheName) => cacheName.startsWith(PREFIX) && cacheName !== CACHE)
           .map((cacheName) => caches.delete(cacheName))
       )
@@ -142,58 +142,102 @@ self.addEventListener('message', (event) => {
 // with no usable payload still shows something, since a browser may revoke a
 // subscription whose pushes show nothing.
 self.addEventListener('push', (event) => {
-  let data = {};
+  let payload = {};
   try {
-    data = event.data ? event.data.json() : {};
+    if (event.data) {
+      payload = event.data.json();
+    }
   } catch {
-    data = {};
+    payload = {};
   }
-  const title = typeof data.title === 'string' && data.title ? data.title : 'GFTV FURST';
+
+  let title = 'GFTV FURST';
+  if (typeof payload.title === 'string' && payload.title) {
+    title = payload.title;
+  }
+
   // Only same-origin paths ever reach the notification: an icon must be one
   // of our own files, and the link must stay on this site.
-  const icon = typeof data.icon === 'string' && data.icon.startsWith('/') && !data.icon.startsWith('//') ? data.icon : '/GFC-192.png';
-  const options = {
-    body: typeof data.body === 'string' ? data.body : '',
-    icon,
-    badge: '/GFC-192.png',
-    data: { url: typeof data.url === 'string' ? data.url : '/' },
-  };
-  if (typeof data.tag === 'string' && data.tag) {
-    options.tag = data.tag;
-    options.renotify = true;
+  let iconPath = '/GFC-192.png';
+  if (typeof payload.icon === 'string' && payload.icon.startsWith('/') && !payload.icon.startsWith('//')) {
+    iconPath = payload.icon;
   }
-  event.waitUntil(self.registration.showNotification(title, options));
+
+  let bodyText = '';
+  if (typeof payload.body === 'string') {
+    bodyText = payload.body;
+  }
+  let linkPath = '/';
+  if (typeof payload.url === 'string') {
+    linkPath = payload.url;
+  }
+
+  const notificationOptions = {
+    body: bodyText,
+    icon: iconPath,
+    badge: '/GFC-192.png',
+    data: { url: linkPath },
+  };
+  if (typeof payload.tag === 'string' && payload.tag) {
+    notificationOptions.tag = payload.tag;
+    notificationOptions.renotify = true;
+  }
+  event.waitUntil(self.registration.showNotification(title, notificationOptions));
 });
 
-// Tapping one opens the site: the open window if there is one, otherwise a new one.
-self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
+// The link stored in a notification, resolved against this site. Anything on
+// another origin, or unparseable, becomes the home page.
+function notificationTarget(notification) {
   let target = new URL('/', self.location.origin);
   try {
-    const wanted = new URL((event.notification.data && event.notification.data.url) || '/', self.location.origin);
+    let linkPath = '/';
+    if (notification.data && notification.data.url) {
+      linkPath = notification.data.url;
+    }
+    const wanted = new URL(linkPath, self.location.origin);
     if (wanted.origin === self.location.origin) {
       target = wanted;
     }
   } catch {
     /* a bad link opens the home page */
   }
+  return target;
+}
+
+// Tapping one opens the site: the open window if there is one, otherwise a new one.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = notificationTarget(event.notification);
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
-      const open = windows.find((client) => new URL(client.url).origin === self.location.origin);
-      if (open) {
-        // Navigate the open window to the link as well as focusing it, so a
-        // tap on a digest lands on #week even if the site was already open.
-        if ('navigate' in open) {
-          return open.navigate(target.href).then((moved) => (moved || open).focus(), () => open.focus());
-        }
-        return open.focus();
+      const openWindow = windows.find((client) => new URL(client.url).origin === self.location.origin);
+      if (!openWindow) {
+        return self.clients.openWindow(target.href);
       }
-      return self.clients.openWindow(target.href);
+      // Navigate the open window to the link as well as focusing it, so a
+      // tap on a digest lands on #week even if the site was already open.
+      if ('navigate' in openWindow) {
+        return openWindow.navigate(target.href).then(
+          (movedWindow) => focusWindow(movedWindow, openWindow),
+          () => openWindow.focus()
+        );
+      }
+      return openWindow.focus();
     })
   );
 });
 
-// /privacy, /privacy/ and /privacy.html are the same page.
+// Focuses the window navigate() returned, or the original one when navigate
+// returned nothing (a window we may not control).
+function focusWindow(movedWindow, originalWindow) {
+  if (movedWindow) {
+    return movedWindow.focus();
+  }
+  return originalWindow.focus();
+}
+
+// /privacy, /privacy/ and /privacy.html are the same page, so they all
+// reduce to the same key.
 function pageKey(url) {
   let path = url.pathname.replace(/\/index\.html$/, '/').replace(/\.html$/, '');
   if (path.length > 1) {
@@ -202,6 +246,8 @@ function pageKey(url) {
   return path;
 }
 
+// The answer for an API call made while offline: a 503 with a small JSON body
+// the page can recognise.
 function offlineJson() {
   return new Response(JSON.stringify({ ok: false, error: 'offline' }), {
     status: 503,
@@ -220,8 +266,11 @@ async function furconsNetworkFirst(event, request) {
     }
     return response;
   } catch {
-    const saved = await cache.match(request.url);
-    return saved || offlineJson();
+    const savedResponse = await cache.match(request.url);
+    if (savedResponse) {
+      return savedResponse;
+    }
+    return offlineJson();
   }
 }
 
@@ -250,9 +299,9 @@ self.addEventListener('fetch', (event) => {
   // Flags: cache first, saved on first use.
   if (url.pathname.startsWith('/assets/flags/')) {
     event.respondWith(
-      caches.match(request).then(async (hit) => {
-        if (hit) {
-          return hit;
+      caches.match(request).then(async (cachedFlag) => {
+        if (cachedFlag) {
+          return cachedFlag;
         }
         const response = await fetch(request);
         if (response.ok) {
@@ -270,15 +319,21 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (request.mode === 'navigate') {
-    const key = pageKey(url);
+    const pageName = pageKey(url);
     event.respondWith(
       fetch(request).catch(async () => {
         const cache = await caches.open(CACHE);
         // /con/:id is the home page with a con open, so any path that is not
         // /privacy falls back to the home page.
-        const page = key === '/privacy' ? '/privacy' : '/';
-        const cached = await cache.match(page);
-        return cached || Response.error();
+        let fallbackPage = '/';
+        if (pageName === '/privacy') {
+          fallbackPage = '/privacy';
+        }
+        const cachedPage = await cache.match(fallbackPage);
+        if (cachedPage) {
+          return cachedPage;
+        }
+        return Response.error();
       })
     );
     return;
@@ -288,9 +343,9 @@ self.addEventListener('fetch', (event) => {
   // of anything new so it is there next time.
   event.respondWith(
     caches.open(CACHE).then(async (cache) => {
-      const cached = await cache.match(request, { ignoreSearch: true });
-      if (cached) {
-        return cached;
+      const cachedResponse = await cache.match(request, { ignoreSearch: true });
+      if (cachedResponse) {
+        return cachedResponse;
       }
       const response = await fetch(request);
       if (response.ok && !response.redirected) {

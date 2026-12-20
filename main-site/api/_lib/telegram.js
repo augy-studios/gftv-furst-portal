@@ -17,15 +17,22 @@ export function telegramConfigured() {
 // The bot's @username without the "@", or null.
 export function botUsername() {
   const name = optionalEnv('TELEGRAM_BOT_USERNAME').replace(/^@/, '').trim();
-  return name === '' ? null : name;
+  if (name === '') {
+    return null;
+  }
+  return name;
 }
 
 // Where the channel posts go (-100... id or @name), or null when unset.
 export function channelId() {
-  const id = optionalEnv('TELEGRAM_CHANNEL_ID').trim();
-  return id === '' ? null : id;
+  const channel = optionalEnv('TELEGRAM_CHANNEL_ID').trim();
+  if (channel === '') {
+    return null;
+  }
+  return channel;
 }
 
+// The error's message, for logs. Never includes request payloads.
 function describe(error) {
   if (error !== null && error !== undefined && error.message) {
     return error.message;
@@ -49,8 +56,8 @@ export async function callBot(method, payload) {
     const body = await response.text().catch(() => '');
     throw new Error(`telegram ${method} ${response.status}: ${body.slice(0, 200)}`);
   }
-  const json = await response.json().catch(() => ({}));
-  return json.result;
+  const answer = await response.json().catch(() => ({}));
+  return answer.result;
 }
 
 // Plain text, no parse_mode. `extra` carries reply_markup and the like.
@@ -73,8 +80,8 @@ export async function sendRichTelegram(chatId, rich, extra = {}) {
 }
 
 // Stops the button spinner, optionally with a short toast.
-export function answerCallbackQuery(id, text = '', extra = {}) {
-  const payload = { callback_query_id: id, ...extra };
+export function answerCallbackQuery(callbackQueryId, text = '', extra = {}) {
+  const payload = { callback_query_id: callbackQueryId, ...extra };
   if (text) {
     payload.text = text;
   }
@@ -84,7 +91,7 @@ export function answerCallbackQuery(id, text = '', extra = {}) {
 // Escape data for Rich Markdown, plus "<" so a stray one cannot open a tag.
 // Literal markup written by the builders is not escaped.
 const MARKDOWN_SPECIAL = /([\\*_~`|[\]#>=<])/g;
-export function escapeMd(text) {
+export function escapeMarkdown(text) {
   return String(text).replace(MARKDOWN_SPECIAL, '\\$1');
 }
 
@@ -93,11 +100,15 @@ export function escapeMd(text) {
 const NUMERIC_CHAT = /^-?\d{1,16}$/;
 const NAMED_CHAT = /^@[A-Za-z0-9_]{5,32}$/;
 
-export function staffChatTargets(raw = optionalEnv('TELEGRAM_STAFF_CHAT_ID')) {
+export function staffChatTargets(rawList = optionalEnv('TELEGRAM_STAFF_CHAT_ID')) {
   const targets = [];
-  for (const entry of String(raw || '').split(/[\s,;]+/).filter(Boolean)) {
+  let listText = '';
+  if (rawList) {
+    listText = String(rawList);
+  }
+  for (const entry of listText.split(/[\s,;]+/).filter(Boolean)) {
     if (!NUMERIC_CHAT.test(entry) && !NAMED_CHAT.test(entry)) {
-      console.warn(`[furst] TELEGRAM_STAFF_CHAT_ID: skipping "${entry.slice(0, 40)}", not a chat id or @name`);
+      console.warn('[furst] TELEGRAM_STAFF_CHAT_ID: skipping an entry that is not a chat id or @name');
       continue;
     }
     if (!targets.includes(entry)) {
@@ -115,7 +126,7 @@ export async function notifyStaff(message) {
   if (targets.length === 0 || !optionalEnv('TELEGRAM_BOT_TOKEN')) {
     return 0;
   }
-  const results = await Promise.all(targets.map(async (chatId) => {
+  const results = await Promise.all(targets.map(async (chatId, targetIndex) => {
     try {
       if (typeof message === 'string') {
         await sendTelegram(chatId, message);
@@ -124,7 +135,7 @@ export async function notifyStaff(message) {
       }
       return true;
     } catch (error) {
-      console.warn(`[furst] staff alert to ${chatId}: ${describe(error)}`);
+      console.warn(`[furst] staff alert ${targetIndex + 1} failed: ${describe(error)}`);
       return false;
     }
   }));

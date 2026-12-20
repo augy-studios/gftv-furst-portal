@@ -8,14 +8,21 @@
 
 const token = process.env.TELEGRAM_BOT_TOKEN;
 const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
-const site = (process.env.SITE_URL || 'https://furst.globalfurry.tv').replace(/\/$/, '');
+let site = 'https://furst.globalfurry.tv';
+if (process.env.SITE_URL) {
+  site = process.env.SITE_URL;
+}
+// Drop a trailing slash so the webhook path below never gets a double slash.
+site = site.replace(/\/$/, '');
 
 if (!token || !secret) {
   console.error('Set TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET.');
   process.exit(1);
 }
 
-async function call(method, payload) {
+// Sends one request to the Telegram Bot API and returns its "result" field.
+// Any failure throws, so a half-configured bot never looks like a success.
+async function callTelegram(method, payload) {
   const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -47,12 +54,12 @@ const commands = [
   ['help', 'All commands'],
 ].map(([command, description]) => ({ command, description }));
 
-await call('setWebhook', {
+await callTelegram('setWebhook', {
   url: `${site}/api/telegram/webhook`,
   secret_token: secret,
   allowed_updates: ['message', 'callback_query'],
   drop_pending_updates: false,
 });
-await call('setMyCommands', { commands });
+await callTelegram('setMyCommands', { commands });
 console.log(`Webhook set to ${site}/api/telegram/webhook with ${commands.length} commands.`);
-console.log(JSON.stringify(await call('getWebhookInfo', {}), null, 2));
+console.log(JSON.stringify(await callTelegram('getWebhookInfo', {}), null, 2));

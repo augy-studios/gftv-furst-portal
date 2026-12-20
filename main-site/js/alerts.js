@@ -10,11 +10,11 @@
 //
 // The server keeps one Device per browser, keyed by a random id kept in localStorage
 // (gftv-furst.device). Every change is sent with PUT /api/devices/<id>, which is also how
-// the page learns that Telegram got linked (its answer carries telegram: bool), because
+// the page learns that Telegram got linked (its answer carries telegramLinked: bool), because
 // there is no GET. prefs.follows is always the live list from follows.js, so the server
 // never holds a stale copy.
 
-import { t, onChange, getLocale } from '../assets/i18n/i18n.js';
+import { t as translate, onChange, getLocale } from '../assets/i18n/i18n.js';
 import { openModal, toast, escapeHtml } from './ui.js';
 import { icon, hydrateIcons, flag } from './icons.js';
 import { countryName } from './format.js';
@@ -25,10 +25,11 @@ const API = '/api';
 const DEVICE_KEY = 'gftv-furst.device';
 const ALERTS_KEY = 'gftv-furst.alerts';
 const DEVICE_ID = /^[A-Za-z0-9-]{8,64}$/;
-const MAX_REGIONS = 60;
+const MAXIMUM_REGIONS = 60;
 const SYNC_DELAY = 800;
-const LINK_POLL_MS = 4000;
-const LINK_WINDOW_MS = 10 * 60 * 1000; // the server's one-time token lives 10 minutes
+const SERVICE_WORKER_WAIT_MILLISECONDS = 10000;
+const LINK_POLL_MILLISECONDS = 4000;
+const LINK_WINDOW_MILLISECONDS = 10 * 60 * 1000; // the server's one-time token lives 10 minutes
 
 // Same defaults as the server's DEFAULT_PREFS (api/_lib/prefs.js).
 const DEFAULT_PREFS = {
@@ -47,14 +48,40 @@ let body = null;
 let config = null; // /api/config answer, or null until it arrives
 let configFailed = false;
 let state = loadState();
-let message = null; // { text, tone: '' | 'bad' | 'good' } shown in the status line
+let statusMessage = null; // { text, tone: '' | 'bad' | 'good' } shown in the status line
 let busy = false;
 let syncTimer = null;
 let linkPoll = null;
 let linkStarted = 0;
+let fallbackDeviceId = null;
+
+/* -- Small helpers -- */
+
+// Returns the value when it is truthy, otherwise the fallback. Used instead of "a || b".
+function valueOr(value, fallback) {
+  if (value) {
+    return value;
+  }
+  return fallback;
+}
+
+// "" when the condition is false, the text when it is true. Used to build HTML pieces.
+function textIf(condition, text) {
+  if (condition) {
+    return text;
+  }
+  return '';
+}
+
+// The translated text with HTML special characters escaped, for use inside markup.
+function htmlText(key, parameters) {
+  return escapeHtml(translate(key, parameters));
+}
 
 /* -- Storage -- */
 
+// This browser's random device id, made on first use and kept in localStorage.
+// When storage is blocked the id lasts for this page load only.
 function deviceId() {
   let id = null;
   try {
@@ -63,66 +90,118 @@ function deviceId() {
       id = crypto.randomUUID();
       localStorage.setItem(DEVICE_KEY, id);
     }
-  } catch { /* storage blocked: an id for this page load only */ }
-  return id || (deviceId.fallback ||= crypto.randomUUID());
+  } catch {
+    // Storage is blocked: fall through to the id for this page load only.
+  }
+  if (id) {
+    return id;
+  }
+  if (!fallbackDeviceId) {
+    fallbackDeviceId = crypto.randomUUID();
+  }
+  return fallbackDeviceId;
 }
 
+// Keeps only unique two-letter lower-case country codes, at most MAXIMUM_REGIONS.
 function cleanRegions(list) {
-  if (!Array.isArray(list)) return [];
-  return [...new Set(list.filter((c) => typeof c === 'string' && /^[a-z]{2}$/.test(c)))].slice(0, MAX_REGIONS);
+  if (!Array.isArray(list)) {
+    return [];
+  }
+  const codes = list.filter((code) => typeof code === 'string' && /^[a-z]{2}$/.test(code));
+  return [...new Set(codes)].slice(0, MAXIMUM_REGIONS);
 }
 
+// Reads the saved panel state from localStorage, falling back to the defaults for
+// anything missing or malformed (the stored text may be old or edited by hand).
 function loadState() {
   const fresh = { push: false, telegram: false, linking: false, linkUrl: null, prefs: { ...DEFAULT_PREFS } };
   try {
-    const saved = JSON.parse(localStorage.getItem(ALERTS_KEY) || 'null');
-    if (!saved || typeof saved !== 'object') return fresh;
-    const p = saved.prefs && typeof saved.prefs === 'object' ? saved.prefs : {};
+    const saved = JSON.parse(valueOr(localStorage.getItem(ALERTS_KEY), 'null'));
+    if (!saved || typeof saved !== 'object') {
+      return fresh;
+    }
+    let savedPrefs = {};
+    if (saved.prefs && typeof saved.prefs === 'object') {
+      savedPrefs = saved.prefs;
+    }
     const prefs = { ...DEFAULT_PREFS };
-    for (const key of PREF_SWITCHES) if (typeof p[key] === 'boolean') prefs[key] = p[key];
-    prefs.digestRegions = cleanRegions(p.digestRegions);
-    prefs.newRegions = cleanRegions(p.newRegions);
+    for (const key of PREF_SWITCHES) {
+      if (typeof savedPrefs[key] === 'boolean') {
+        prefs[key] = savedPrefs[key];
+      }
+    }
+    prefs.digestRegions = cleanRegions(savedPrefs.digestRegions);
+    prefs.newRegions = cleanRegions(savedPrefs.newRegions);
     return { ...fresh, push: saved.push === true, telegram: saved.telegram === true, prefs };
   } catch {
     return fresh;
   }
 }
 
+// Remembers the panel state for the next visit.
 function save() {
   try {
     localStorage.setItem(ALERTS_KEY, JSON.stringify({ push: state.push, telegram: state.telegram, prefs: state.prefs }));
-  } catch { /* not remembered */ }
+  } catch {
+    // Not remembered; the panel still works for this visit.
+  }
 }
 
 /* -- Server -- */
 
 // JSON in, JSON out; 204 gives null. Errors carry the HTTP status.
 async function api(method, path, payload) {
-  const res = await fetch(`${API}${path}`, {
-    method,
-    headers: payload === undefined ? undefined : { 'Content-Type': 'application/json' },
-    body: payload === undefined ? undefined : JSON.stringify(payload),
-  });
-  let data = null;
-  if (res.status !== 204) {
-    try { data = await res.json(); } catch { /* no body */ }
+  const options = { method };
+  if (payload !== undefined) {
+    options.headers = { 'Content-Type': 'application/json' };
+    options.body = JSON.stringify(payload);
   }
-  if (!res.ok) {
-    const err = new Error((data && data.error) || `the server replied ${res.status}`);
-    err.status = res.status;
-    throw err;
+  const response = await fetch(`${API}${path}`, options);
+  let data = null;
+  if (response.status !== 204) {
+    try {
+      data = await response.json();
+    } catch {
+      // The answer had no JSON body.
+    }
+  }
+  if (!response.ok) {
+    let message = `the server replied ${response.status}`;
+    if (data && data.error) {
+      message = data.error;
+    }
+    const error = new Error(message);
+    error.status = response.status;
+    throw error;
   }
   return data;
 }
 
+// Reads one section of the /api/config answer, tolerating missing parts.
+function configSection(data, name) {
+  if (data && data[name] && typeof data[name] === 'object') {
+    return data[name];
+  }
+  return {};
+}
+
+// Loads /api/config once. Failure is remembered in configFailed so the panel can say so.
 async function loadConfig() {
-  if (config) return config;
+  if (config) {
+    return config;
+  }
   try {
     const data = await api('GET', '/config');
+    const push = configSection(data, 'push');
+    const telegram = configSection(data, 'telegram');
+    let channel = null;
+    if (data) {
+      channel = valueOr(data.channel, null);
+    }
     config = {
-      push: { enabled: Boolean(data?.push?.enabled), publicKey: data?.push?.publicKey || null },
-      telegram: { enabled: Boolean(data?.telegram?.enabled), username: data?.telegram?.username || null },
-      channel: data?.channel || null,
+      push: { enabled: Boolean(push.enabled), publicKey: valueOr(push.publicKey, null) },
+      telegram: { enabled: Boolean(telegram.enabled), username: valueOr(telegram.username, null) },
+      channel,
     };
     configFailed = false;
   } catch {
@@ -131,98 +210,180 @@ async function loadConfig() {
   return config;
 }
 
-const serverPrefs = () => ({ ...state.prefs, follows: getFollows() });
+// The prefs as the server stores them: the choices plus the live follow list.
+function serverPrefs() {
+  return { ...state.prefs, follows: getFollows() };
+}
 
 /* -- Web push -- */
 
-const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-
-function isIos() {
-  return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+// True when this browser can do web push at all.
+function pushSupported() {
+  return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 }
-const isStandalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+
+// iPhones and iPads only allow web push for sites added to the Home Screen.
+function isIos() {
+  const isAppleMobile = /iPad|iPhone|iPod/.test(navigator.userAgent);
+  const isIpadAsMac = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+  if (isAppleMobile || isIpadAsMac) {
+    return true;
+  }
+  return false;
+}
+
+// True when the site runs as an installed app rather than in a browser tab.
+function isStandalone() {
+  const isAddedToHomeScreen = navigator.standalone === true;
+  const isDisplayStandalone = matchMedia('(display-mode: standalone)').matches;
+  if (isAddedToHomeScreen || isDisplayStandalone) {
+    return true;
+  }
+  return false;
+}
 
 // The reason this device can't use push, as an i18n suffix, or null.
 function pushProblem() {
-  if (!pushSupported()) return isIos() && !isStandalone() ? 'ios-install' : 'unsupported';
-  if (config && !config.push.enabled) return 'not-configured';
-  if (Notification.permission === 'denied') return 'denied';
+  if (!pushSupported()) {
+    if (isIos() && !isStandalone()) {
+      return 'ios-install';
+    }
+    return 'unsupported';
+  }
+  if (config && !config.push.enabled) {
+    return 'not-configured';
+  }
+  if (Notification.permission === 'denied') {
+    return 'denied';
+  }
   return null;
 }
 
 // navigator.serviceWorker.ready never settles if registration failed, so it gets a limit.
 function readyRegistration() {
-  return Promise.race([
-    navigator.serviceWorker.ready,
-    new Promise((_, reject) => setTimeout(() => reject(new Error('service worker not ready')), 10000)),
-  ]);
+  const timeout = new Promise((ignored, reject) => {
+    setTimeout(() => reject(new Error('service worker not ready')), SERVICE_WORKER_WAIT_MILLISECONDS);
+  });
+  return Promise.race([navigator.serviceWorker.ready, timeout]);
 }
 
+// Converts the server's base64url VAPID key into the bytes the browser wants.
 function urlBase64ToUint8Array(value) {
   const padded = (value + '='.repeat((4 - (value.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/');
-  return Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
+  return Uint8Array.from(atob(padded), (character) => character.charCodeAt(0));
+}
+
+// The base64url text of a key's bytes, without padding, to compare with the server's key.
+function bytesToBase64Url(bytes) {
+  return btoa(String.fromCharCode(...new Uint8Array(bytes)))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+}
+
+// True when an existing subscription was made with the server's current key.
+// When either key is unknown there is nothing to compare, so it counts as the same.
+function usesServerKey(subscription, serverKey) {
+  let currentKey = null;
+  if (subscription.options) {
+    currentKey = subscription.options.applicationServerKey;
+  }
+  if (!serverKey || !currentKey) {
+    return true;
+  }
+  return bytesToBase64Url(currentKey) === serverKey.replace(/=+$/, '');
 }
 
 // This browser's subscription, made if there is none. A subscription made with another
 // key (the server's key changed) can't be reused, so it is dropped and made again.
 async function ensureSubscription() {
-  const reg = await readyRegistration();
-  const existing = await reg.pushManager.getSubscription();
-  const key = config?.push.publicKey;
+  const registration = await readyRegistration();
+  const existing = await registration.pushManager.getSubscription();
+  let serverKey = null;
+  if (config) {
+    serverKey = config.push.publicKey;
+  }
   if (existing) {
-    const current = existing.options?.applicationServerKey;
-    const same = !key || !current || btoa(String.fromCharCode(...new Uint8Array(current)))
-      .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') === key.replace(/=+$/, '');
-    if (same) return existing;
+    if (usesServerKey(existing, serverKey)) {
+      return existing;
+    }
     await existing.unsubscribe();
   }
-  if (!key) throw new Error('no push key');
-  return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(key) });
+  if (!serverKey) {
+    throw new Error('no push key');
+  }
+  return registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(serverKey) });
 }
 
+// Removes this browser's push subscription, if it has one.
 async function dropSubscription() {
   try {
-    const reg = await navigator.serviceWorker.getRegistration();
-    await (await reg?.pushManager.getSubscription())?.unsubscribe();
-  } catch (err) {
-    console.warn('unsubscribe failed:', err);
+    const registration = await navigator.serviceWorker.getRegistration();
+    if (!registration) {
+      return;
+    }
+    const subscription = await registration.pushManager.getSubscription();
+    if (subscription) {
+      await subscription.unsubscribe();
+    }
+  } catch (error) {
+    console.warn('unsubscribe failed:', error);
   }
 }
 
 /* -- Sync -- */
 
-const wanted = () => state.push || state.telegram || state.linking;
+// True while anything needs the server to hold a record of this device.
+function wanted() {
+  if (state.push || state.telegram || state.linking) {
+    return true;
+  }
+  return false;
+}
 
 // Sends the device to the server: the subscription (null when push is off, as Telegram
 // alone needs a device record too), the choices, the language. The answer says whether
 // Telegram is linked.
 async function putDevice() {
-  const subscription = state.push ? (await ensureSubscription()).toJSON() : null;
-  const res = await api('PUT', `/devices/${deviceId()}`, { subscription, prefs: serverPrefs(), locale: getLocale() });
-  const linked = Boolean(res?.telegram);
+  let subscription = null;
+  if (state.push) {
+    subscription = (await ensureSubscription()).toJSON();
+  }
+  const response = await api('PUT', `/devices/${deviceId()}`, { subscription, prefs: serverPrefs(), locale: getLocale() });
+  let linked = false;
+  if (response) {
+    linked = Boolean(response.telegramLinked);
+  }
   if (linked !== state.telegram) {
     state.telegram = linked;
-    if (linked) stopLinkPoll();
+    if (linked) {
+      stopLinkPoll();
+    }
     save();
   }
-  return res;
+  return response;
 }
 
 // What every change calls: PUT while anything is on, forget the device when nothing is.
 async function commit() {
-  if (wanted()) return putDevice();
+  if (wanted()) {
+    return putDevice();
+  }
   return api('DELETE', `/devices/${deviceId()}`).catch(() => {});
 }
 
+// Sends the device again shortly after the last change, so a burst of clicks is one request.
 function scheduleSync() {
-  if (!wanted()) return;
+  if (!wanted()) {
+    return;
+  }
   clearTimeout(syncTimer);
   syncTimer = setTimeout(async () => {
     try {
       await putDevice();
       render();
-    } catch (err) {
-      console.warn('alerts sync failed:', err);
+    } catch (error) {
+      console.warn('alerts sync failed:', error);
     }
   }, SYNC_DELAY);
 }
@@ -230,7 +391,9 @@ function scheduleSync() {
 // On load: refresh the server's copy and the subscription. A permission revoked in the
 // browser's settings turns push off here too.
 async function resync() {
-  if (!state.push && !state.telegram) return;
+  if (!state.push && !state.telegram) {
+    return;
+  }
   await loadConfig();
   if (state.push && (!pushSupported() || Notification.permission !== 'granted')) {
     state.push = false;
@@ -238,8 +401,8 @@ async function resync() {
   }
   try {
     await commit();
-  } catch (err) {
-    console.warn('alerts resync failed:', err);
+  } catch (error) {
+    console.warn('alerts resync failed:', error);
   }
   syncBell();
   render();
@@ -247,24 +410,40 @@ async function resync() {
 
 /* -- Actions -- */
 
+// Shows a short status line in the panel (and remembers it across redraws).
+// An empty text clears it. The tone is '', 'bad' or 'good'.
 function say(text, tone = '') {
-  message = text ? { text, tone } : null;
-  const el = body?.querySelector('#alertsStatus');
-  if (el) {
-    el.textContent = text || '';
-    el.dataset.tone = tone;
+  if (text) {
+    statusMessage = { text, tone };
+  } else {
+    statusMessage = null;
+  }
+  if (!body) {
+    return;
+  }
+  const element = body.querySelector('#alertsStatus');
+  if (element) {
+    element.textContent = valueOr(text, '');
+    element.dataset.tone = tone;
   }
 }
 
+// Runs a button's action with the panel locked, and shows a friendly message if it fails.
 async function run(action) {
-  if (busy) return;
+  if (busy) {
+    return;
+  }
   busy = true;
   render();
   try {
     await action();
-  } catch (err) {
-    console.warn('alerts action failed:', err);
-    say(t(err?.status === 429 ? 'alerts.problem.rate' : 'alerts.problem.failed'), 'bad');
+  } catch (error) {
+    console.warn('alerts action failed:', error);
+    let problemKey = 'alerts.problem.failed';
+    if (error && error.status === 429) {
+      problemKey = 'alerts.problem.rate';
+    }
+    say(translate(problemKey), 'bad');
   } finally {
     busy = false;
     syncBell();
@@ -272,58 +451,88 @@ async function run(action) {
   }
 }
 
+// Turns web push on: asks permission (from the click, so browsers allow the prompt),
+// subscribes, and tells the server. Rolls back if the server call fails.
 async function enablePush() {
   await loadConfig();
   const problem = pushProblem();
-  if (problem) return say(t(`alerts.problem.${problem}`), 'bad');
-  if (!config) return say(t('alerts.problem.failed'), 'bad');
-  // Asked from the click that got us here, so browsers allow the prompt.
-  const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
+  if (problem) {
+    say(translate(`alerts.problem.${problem}`), 'bad');
+    return;
+  }
+  if (!config) {
+    say(translate('alerts.problem.failed'), 'bad');
+    return;
+  }
+  let permission = Notification.permission;
+  if (permission === 'default') {
+    permission = await Notification.requestPermission();
+  }
   if (permission !== 'granted') {
-    return say(t(permission === 'denied' ? 'alerts.problem.denied' : 'alerts.problem.dismissed'), 'bad');
+    let reasonKey = 'alerts.problem.dismissed';
+    if (permission === 'denied') {
+      reasonKey = 'alerts.problem.denied';
+    }
+    say(translate(reasonKey), 'bad');
+    return;
   }
   state.push = true;
   save();
   try {
     await putDevice();
-  } catch (err) {
+  } catch (error) {
     state.push = false;
     save();
-    throw err;
+    throw error;
   }
-  say(t('alerts.device.now-on'), 'good');
+  say(translate('alerts.device.now-on'), 'good');
 }
 
+// Turns web push off for this device (Telegram, if linked, keeps working).
 async function disablePush() {
   await dropSubscription();
   state.push = false;
   save();
   await commit();
-  say(t('alerts.device.now-off'));
+  say(translate('alerts.device.now-off'));
 }
 
+// Starts linking Telegram: makes sure the server knows this device, asks for a one-time
+// link and opens it, then polls until the bot confirms.
 async function linkTelegram() {
   await loadConfig();
-  if (!config?.telegram.enabled) return say(t('alerts.telegram.unavailable'), 'bad');
+  if (!config || !config.telegram.enabled) {
+    say(translate('alerts.telegram.unavailable'), 'bad');
+    return;
+  }
   state.linking = true;
-  let res;
+  let response = null;
   try {
     // The device has to exist before a link token can be made for it.
     await putDevice();
-    if (state.telegram) { state.linking = false; return; }
-    res = await api('POST', `/telegram/link?device=${encodeURIComponent(deviceId())}`);
-  } catch (err) {
+    if (state.telegram) {
+      state.linking = false;
+      return;
+    }
+    response = await api('POST', `/telegram/link?device=${encodeURIComponent(deviceId())}`);
+  } catch (error) {
     state.linking = false;
-    throw err;
+    throw error;
   }
-  state.linkUrl = res?.url || null;
+  state.linkUrl = null;
+  if (response && response.url) {
+    state.linkUrl = response.url;
+  }
   linkStarted = Date.now();
   startLinkPoll();
-  say(t('alerts.telegram.pending'));
+  say(translate('alerts.telegram.pending'));
   // After awaits a popup blocker may refuse this; the panel also shows the link.
-  if (state.linkUrl) window.open(state.linkUrl, '_blank', 'noopener');
+  if (state.linkUrl) {
+    window.open(state.linkUrl, '_blank', 'noopener');
+  }
 }
 
+// Unlinks Telegram. The chat keeps its own settings on the server side.
 async function unlinkTelegram() {
   stopLinkPoll();
   await api('DELETE', `/telegram/link?device=${encodeURIComponent(deviceId())}`).catch(() => {});
@@ -332,286 +541,421 @@ async function unlinkTelegram() {
   state.linkUrl = null;
   save();
   await commit();
-  say(t('alerts.telegram.now-unlinked'));
+  say(translate('alerts.telegram.now-unlinked'));
 }
 
 // Asks the server whether the link went through, by sending the device again.
 async function checkTelegram() {
-  if (!state.linking && !state.telegram) return;
-  const was = state.telegram;
+  if (!state.linking && !state.telegram) {
+    return;
+  }
+  const wasLinked = state.telegram;
   try {
     await putDevice();
-  } catch { return; }
-  if (state.telegram && !was) {
+  } catch {
+    return;
+  }
+  if (state.telegram && !wasLinked) {
     state.linking = false;
     state.linkUrl = null;
-    say(t('alerts.telegram.now-linked'), 'good');
-    toast(t('alerts.telegram.now-linked'));
+    say(translate('alerts.telegram.now-linked'), 'good');
+    toast(translate('alerts.telegram.now-linked'));
     syncBell();
-  } else if (state.linking && Date.now() - linkStarted > LINK_WINDOW_MS) {
+  } else if (state.linking && Date.now() - linkStarted > LINK_WINDOW_MILLISECONDS) {
     stopLinkPoll();
     state.linking = false;
     state.linkUrl = null;
-    say(t('alerts.telegram.expired'), 'bad');
-    if (!wanted()) await commit();
+    say(translate('alerts.telegram.expired'), 'bad');
+    if (!wanted()) {
+      await commit();
+    }
   }
   render();
 }
 
+// Checks for the link every few seconds, but only while the tab is visible.
 function startLinkPoll() {
   stopLinkPoll();
-  linkPoll = setInterval(() => { if (!document.hidden) checkTelegram(); }, LINK_POLL_MS);
+  linkPoll = setInterval(() => {
+    if (!document.hidden) {
+      checkTelegram();
+    }
+  }, LINK_POLL_MILLISECONDS);
 }
+
 function stopLinkPoll() {
   clearInterval(linkPoll);
   linkPoll = null;
 }
 
+// Asks the server to send a test notification to every place that is on.
 async function sendTest() {
-  const ask = () => api('POST', `/devices/${deviceId()}?action=test`);
-  let res;
+  const askForTest = () => api('POST', `/devices/${deviceId()}?action=test`);
+  let response = null;
   try {
-    res = await ask();
-  } catch (err) {
+    response = await askForTest();
+  } catch (error) {
     // The server doesn't know this device (or its subscription died): sign up again, once.
-    if (err.status === 404 || err.status === 410) {
+    if (error.status === 404 || error.status === 410) {
       await putDevice();
-      res = await ask();
-    } else throw err;
+      response = await askForTest();
+    } else {
+      throw error;
+    }
   }
-  const sent = res?.sent || {};
-  if (sent.push && sent.telegram) say(t('alerts.test.sent-both'), 'good');
-  else if (sent.push) say(t('alerts.test.sent-push'), 'good');
-  else if (sent.telegram) say(t('alerts.test.sent-telegram'), 'good');
-  else say(t('alerts.test.none'), 'bad');
+  let sent = {};
+  if (response && response.sent) {
+    sent = response.sent;
+  }
+  if (sent.push && sent.telegram) {
+    say(translate('alerts.test.sent-both'), 'good');
+  } else if (sent.push) {
+    say(translate('alerts.test.sent-push'), 'good');
+  } else if (sent.telegram) {
+    say(translate('alerts.test.sent-telegram'), 'good');
+  } else {
+    say(translate('alerts.test.none'), 'bad');
+  }
 }
 
+// Forgets this device everywhere: subscription, server record and local state.
 async function turnOff() {
   stopLinkPoll();
   clearTimeout(syncTimer);
-  if (pushSupported()) await dropSubscription();
-  await api('DELETE', `/devices/${deviceId()}`).catch((err) => console.warn('device delete failed:', err));
+  if (pushSupported()) {
+    await dropSubscription();
+  }
+  await api('DELETE', `/devices/${deviceId()}`).catch((error) => console.warn('device delete failed:', error));
   state.push = false;
   state.telegram = false;
   state.linking = false;
   state.linkUrl = null;
   save();
-  say(t('alerts.off.done'));
+  say(translate('alerts.off.done'));
 }
 
 /* -- Rendering -- */
 
-const h = (key, params) => escapeHtml(t(key, params));
-
-function switchRow(id, labelKey, hintKey, on, { disabled = false } = {}) {
+// One on/off row: a label, a hint and a switch button.
+function switchRow(id, labelKey, hintKey, isOn) {
   return `<div class="al-row">
     <div class="al-text">
-      <span class="al-label" id="al-${id}-l">${h(labelKey)}</span>
-      <span class="al-hint" id="al-${id}-h">${h(hintKey)}</span>
+      <span class="al-label" id="al-${id}-l">${htmlText(labelKey)}</span>
+      <span class="al-hint" id="al-${id}-h">${htmlText(hintKey)}</span>
     </div>
-    <button type="button" class="al-switch" role="switch" id="al-${id}" data-switch="${id}" aria-checked="${on}" aria-labelledby="al-${id}-l" aria-describedby="al-${id}-h"${disabled ? ' disabled' : ''}><span class="al-track" aria-hidden="true"></span></button>
+    <button type="button" class="al-switch" role="switch" id="al-${id}" data-switch="${id}" aria-checked="${isOn}" aria-labelledby="al-${id}-l" aria-describedby="al-${id}-h"><span class="al-track" aria-hidden="true"></span></button>
   </div>`;
 }
 
 // Every country in the loaded data, plus any already picked, by name in this language.
 function countryOptions(selected) {
   const codes = new Set(selected);
-  const cons = getData()?.cons || [];
-  for (const con of cons) if (con.country) codes.add(con.country);
+  const data = getData();
+  let cons = [];
+  if (data && data.cons) {
+    cons = data.cons;
+  }
+  for (const con of cons) {
+    if (con.country) {
+      codes.add(con.country);
+    }
+  }
   const locale = getLocale();
   return [...codes]
-    .map((code) => ({ code, name: countryName(code, locale) || code.toUpperCase() }))
-    .sort((a, b) => a.name.localeCompare(b.name, locale));
+    .map((code) => ({ code, name: valueOr(countryName(code, locale), code.toUpperCase()) }))
+    .sort((first, second) => first.name.localeCompare(second.name, locale));
 }
 
+// One checkbox row of the country picker.
+function regionOption(code, name, group, isChosen) {
+  return `
+      <label class="al-region" data-name="${escapeHtml(name.toLowerCase())}" data-code="${code}">
+        <input type="checkbox" value="${code}" data-region="${group}"${textIf(isChosen, ' checked')}>
+        <span class="al-flag" aria-hidden="true">${flag(code)}</span>
+        <span>${escapeHtml(name)}</span>
+      </label>`;
+}
+
+// The collapsible country picker for the digest or the new-cons alert.
 function regionPicker(group, labelKey) {
   const selected = state.prefs[REGION_GROUPS[group]];
   const chosen = new Set(selected);
-  const summary = selected.length ? t('alerts.regions.count', { count: selected.length }) : t('alerts.regions.everywhere');
-  const options = countryOptions(selected).map(({ code, name }) => `
-      <label class="al-region" data-name="${escapeHtml(name.toLowerCase())}" data-code="${code}">
-        <input type="checkbox" value="${code}" data-region="${group}"${chosen.has(code) ? ' checked' : ''}>
-        <span class="al-flag" aria-hidden="true">${flag(code)}</span>
-        <span>${escapeHtml(name)}</span>
-      </label>`).join('');
+  let summary = translate('alerts.regions.everywhere');
+  if (selected.length > 0) {
+    summary = translate('alerts.regions.count', { count: selected.length });
+  }
+  const options = countryOptions(selected)
+    .map(({ code, name }) => regionOption(code, name, group, chosen.has(code)))
+    .join('');
+  const clearDisabled = textIf(selected.length === 0, ' disabled');
   return `<details class="al-regions" id="al-reg-${group}" data-keep>
-    <summary><span>${h(labelKey)}</span><span class="al-reg-sum">${escapeHtml(summary)}</span></summary>
+    <summary><span>${htmlText(labelKey)}</span><span class="al-reg-sum">${escapeHtml(summary)}</span></summary>
     <div class="al-reg-body">
-      <input type="search" class="al-reg-search" id="al-reg-search-${group}" data-keep data-group="${group}" placeholder="${h('alerts.regions.search')}" aria-label="${h('alerts.regions.search')}" autocomplete="off">
+      <input type="search" class="al-reg-search" id="al-reg-search-${group}" data-keep data-group="${group}" placeholder="${htmlText('alerts.regions.search')}" aria-label="${htmlText('alerts.regions.search')}" autocomplete="off">
       <div class="al-reg-actions">
-        <span class="al-hint">${h('alerts.regions.hint', { max: MAX_REGIONS })}</span>
-        <button type="button" class="btn btn-quiet btn-small" id="al-act-clear-${group}" data-act="clear-regions" data-group="${group}"${selected.length ? '' : ' disabled'}>${h('alerts.regions.clear')}</button>
+        <span class="al-hint">${htmlText('alerts.regions.hint', { max: MAXIMUM_REGIONS })}</span>
+        <button type="button" class="btn btn-quiet btn-small" id="al-act-clear-${group}" data-act="clear-regions" data-group="${group}"${clearDisabled}>${htmlText('alerts.regions.clear')}</button>
       </div>
-      <div class="al-reg-list" id="al-reg-list-${group}" data-keep role="group" aria-label="${h(labelKey)}">${options}</div>
-      <p class="al-reg-empty hidden" id="al-reg-empty-${group}" role="status">${h('alerts.regions.none')}</p>
+      <div class="al-reg-list" id="al-reg-list-${group}" data-keep role="group" aria-label="${htmlText(labelKey)}">${options}</div>
+      <p class="al-reg-empty hidden" id="al-reg-empty-${group}" role="status">${htmlText('alerts.regions.none')}</p>
     </div>
   </details>`;
 }
 
+// The "this device" section: the web push switch and why it may be unavailable.
 function deviceSection() {
   const problem = pushProblem();
-  const on = state.push;
-  let hint = h('alerts.device.hint');
-  if (problem) hint = h(`alerts.problem.${problem}`);
-  else if (configFailed) hint = h('alerts.problem.failed');
-  const blocked = Boolean(problem) && !on;
+  const isOn = state.push;
+  let hint = htmlText('alerts.device.hint');
+  if (problem) {
+    hint = htmlText(`alerts.problem.${problem}`);
+  } else if (configFailed) {
+    hint = htmlText('alerts.problem.failed');
+  }
+  const isBlocked = Boolean(problem) && !isOn;
+  let disabled = '';
+  if (isBlocked || busy) {
+    disabled = ' disabled';
+  }
   return `<section class="al-section" aria-labelledby="al-device-title">
-    <h3 id="al-device-title">${h('alerts.device.title')}</h3>
+    <h3 id="al-device-title">${htmlText('alerts.device.title')}</h3>
     <div class="al-row">
       <div class="al-text">
-        <span class="al-label" id="al-push-l">${h('alerts.device.label')}</span>
+        <span class="al-label" id="al-push-l">${htmlText('alerts.device.label')}</span>
         <span class="al-hint" id="al-push-h">${hint}</span>
       </div>
-      <button type="button" class="al-switch" role="switch" id="al-push" data-switch="push" aria-checked="${on}" aria-labelledby="al-push-l" aria-describedby="al-push-h"${blocked || busy ? ' disabled' : ''}><span class="al-track" aria-hidden="true"></span></button>
+      <button type="button" class="al-switch" role="switch" id="al-push" data-switch="push" aria-checked="${isOn}" aria-labelledby="al-push-l" aria-describedby="al-push-h"${disabled}><span class="al-track" aria-hidden="true"></span></button>
     </div>
   </section>`;
 }
 
+// The "what to send" section: the five switches and their country pickers.
 function prefsSection() {
-  const p = state.prefs;
-  const count = getFollows().length;
+  const prefs = state.prefs;
+  const followCount = getFollows().length;
+  let digestRegions = '';
+  if (prefs.digest) {
+    digestRegions = regionPicker('digest', 'alerts.pref.digest-regions');
+  }
+  let newRegions = '';
+  if (prefs.newCons) {
+    newRegions = regionPicker('new', 'alerts.pref.new-regions');
+  }
   return `<section class="al-section" aria-labelledby="al-send-title">
-    <h3 id="al-send-title">${h('alerts.send.title')}</h3>
-    ${switchRow('digest', 'alerts.pref.digest', 'alerts.pref.digest-hint', p.digest)}
-    ${p.digest ? regionPicker('digest', 'alerts.pref.digest-regions') : ''}
-    ${switchRow('digestBilingual', 'alerts.pref.bilingual', 'alerts.pref.bilingual-hint', p.digestBilingual)}
-    ${switchRow('changes', 'alerts.pref.changes', 'alerts.pref.changes-hint', p.changes)}
-    ${switchRow('reminders', 'alerts.pref.reminders', 'alerts.pref.reminders-hint', p.reminders)}
-    <p class="al-note">${h('alerts.follows.count', { count })} ${h('alerts.follows.how')}</p>
-    ${switchRow('newCons', 'alerts.pref.new', 'alerts.pref.new-hint', p.newCons)}
-    ${p.newCons ? regionPicker('new', 'alerts.pref.new-regions') : ''}
+    <h3 id="al-send-title">${htmlText('alerts.send.title')}</h3>
+    ${switchRow('digest', 'alerts.pref.digest', 'alerts.pref.digest-hint', prefs.digest)}
+    ${digestRegions}
+    ${switchRow('digestBilingual', 'alerts.pref.bilingual', 'alerts.pref.bilingual-hint', prefs.digestBilingual)}
+    ${switchRow('changes', 'alerts.pref.changes', 'alerts.pref.changes-hint', prefs.changes)}
+    ${switchRow('reminders', 'alerts.pref.reminders', 'alerts.pref.reminders-hint', prefs.reminders)}
+    <p class="al-note">${htmlText('alerts.follows.count', { count: followCount })} ${htmlText('alerts.follows.how')}</p>
+    ${switchRow('newCons', 'alerts.pref.new', 'alerts.pref.new-hint', prefs.newCons)}
+    ${newRegions}
   </section>`;
 }
 
-function telegramSection() {
-  const tg = config?.telegram;
-  const disabledAttr = busy ? ' disabled' : '';
-  let main;
-  if (configFailed && !config) main = `<p class="al-hint">${h('alerts.problem.failed')}</p>`;
-  else if (config && !tg.enabled) main = `<p class="al-hint">${h('alerts.telegram.unavailable')}</p>`;
-  else if (state.telegram) {
-    main = `<div class="al-row">
-      <div class="al-text"><span class="al-label"><span class="al-ok" aria-hidden="true">${icon('check')}</span>${h('alerts.telegram.linked')}</span>
-      <span class="al-hint">${h('alerts.telegram.linked-hint')}</span></div>
-      <button type="button" class="btn btn-small" id="al-act-unlink" data-act="unlink"${disabledAttr}>${h('alerts.telegram.unlink')}</button>
+// The main block of the Telegram section, which depends on how far linking has got.
+function telegramMainBlock(telegramConfig) {
+  const disabledAttribute = textIf(busy, ' disabled');
+  if (configFailed && !config) {
+    return `<p class="al-hint">${htmlText('alerts.problem.failed')}</p>`;
+  }
+  if (config && !telegramConfig.enabled) {
+    return `<p class="al-hint">${htmlText('alerts.telegram.unavailable')}</p>`;
+  }
+  if (state.telegram) {
+    return `<div class="al-row">
+      <div class="al-text"><span class="al-label"><span class="al-ok" aria-hidden="true">${icon('check')}</span>${htmlText('alerts.telegram.linked')}</span>
+      <span class="al-hint">${htmlText('alerts.telegram.linked-hint')}</span></div>
+      <button type="button" class="btn btn-small" id="al-act-unlink" data-act="unlink"${disabledAttribute}>${htmlText('alerts.telegram.unlink')}</button>
     </div>`;
-  } else if (state.linking) {
-    main = `<p class="al-hint">${h('alerts.telegram.pending')}</p>
+  }
+  if (state.linking) {
+    let openLink = '';
+    if (state.linkUrl) {
+      openLink = `<a class="btn btn-primary btn-small" href="${escapeHtml(state.linkUrl)}" target="_blank" rel="noopener"><span data-icon="telegram"></span>${htmlText('alerts.telegram.open')}</a>`;
+    }
+    return `<p class="al-hint">${htmlText('alerts.telegram.pending')}</p>
       <div class="al-actions">
-        ${state.linkUrl ? `<a class="btn btn-primary btn-small" href="${escapeHtml(state.linkUrl)}" target="_blank" rel="noopener"><span data-icon="telegram"></span>${h('alerts.telegram.open')}</a>` : ''}
-        <button type="button" class="btn btn-small" id="al-act-check" data-act="check"${disabledAttr}>${h('alerts.telegram.check')}</button>
+        ${openLink}
+        <button type="button" class="btn btn-small" id="al-act-check" data-act="check"${disabledAttribute}>${htmlText('alerts.telegram.check')}</button>
       </div>`;
-  } else {
-    main = `<p class="al-hint">${h('alerts.telegram.intro')}</p>
-      <div class="al-actions"><button type="button" class="btn btn-primary btn-small" id="al-act-link" data-act="link"${disabledAttr}><span data-icon="telegram"></span>${h('alerts.telegram.link')}</button></div>`;
+  }
+  return `<p class="al-hint">${htmlText('alerts.telegram.intro')}</p>
+      <div class="al-actions"><button type="button" class="btn btn-primary btn-small" id="al-act-link" data-act="link"${disabledAttribute}><span data-icon="telegram"></span>${htmlText('alerts.telegram.link')}</button></div>`;
+}
+
+// The Telegram section: the main block plus links to the bot and the channel.
+function telegramSection() {
+  let telegramConfig = null;
+  if (config) {
+    telegramConfig = config.telegram;
   }
   const links = [];
-  if (tg?.enabled && tg.username) {
-    links.push(`<a class="btn btn-quiet btn-small" href="https://t.me/${encodeURIComponent(tg.username)}" target="_blank" rel="noopener"><span data-icon="send"></span>${h('alerts.telegram.bot')}</a>`);
+  if (telegramConfig && telegramConfig.enabled && telegramConfig.username) {
+    links.push(`<a class="btn btn-quiet btn-small" href="https://t.me/${encodeURIComponent(telegramConfig.username)}" target="_blank" rel="noopener"><span data-icon="send"></span>${htmlText('alerts.telegram.bot')}</a>`);
   }
-  if (config?.channel) {
-    links.push(`<a class="btn btn-quiet btn-small" href="${escapeHtml(config.channel)}" target="_blank" rel="noopener"><span data-icon="external-link"></span>${h('alerts.telegram.channel')}</a>`);
+  if (config && config.channel) {
+    links.push(`<a class="btn btn-quiet btn-small" href="${escapeHtml(config.channel)}" target="_blank" rel="noopener"><span data-icon="external-link"></span>${htmlText('alerts.telegram.channel')}</a>`);
+  }
+  let linksBlock = '';
+  if (links.length > 0) {
+    linksBlock = `<div class="al-actions">${links.join('')}</div>`;
   }
   return `<section class="al-section" aria-labelledby="al-tg-title">
-    <h3 id="al-tg-title">${h('alerts.telegram.title')}</h3>
-    ${main}
-    ${links.length ? `<div class="al-actions">${links.join('')}</div>` : ''}
+    <h3 id="al-tg-title">${htmlText('alerts.telegram.title')}</h3>
+    ${telegramMainBlock(telegramConfig)}
+    ${linksBlock}
   </section>`;
 }
 
+// The bottom section: send a test, turn everything off, and the privacy link.
 function footSection() {
-  const active = state.push || state.telegram;
-  const off = busy ? ' disabled' : '';
+  const isActive = state.push === true || state.telegram === true;
+  const busyDisabled = textIf(busy, ' disabled');
+  const testDisabled = textIf(!isActive, ' disabled');
+  const offDisabled = textIf(!isActive && !state.linking, ' disabled');
   return `<section class="al-section" aria-labelledby="al-more-title">
-    <h3 id="al-more-title" class="visually-hidden">${h('alerts.more.title')}</h3>
+    <h3 id="al-more-title" class="visually-hidden">${htmlText('alerts.more.title')}</h3>
     <div class="al-actions">
-      <button type="button" class="btn btn-small" id="al-act-test" data-act="test"${active ? '' : ' disabled'}${off}><span data-icon="send"></span>${h('alerts.test.button')}</button>
-      <button type="button" class="btn btn-danger btn-small" id="al-act-off" data-act="off"${active || state.linking ? '' : ' disabled'}${off}><span data-icon="trash"></span>${h('alerts.off.button')}</button>
+      <button type="button" class="btn btn-small" id="al-act-test" data-act="test"${testDisabled}${busyDisabled}><span data-icon="send"></span>${htmlText('alerts.test.button')}</button>
+      <button type="button" class="btn btn-danger btn-small" id="al-act-off" data-act="off"${offDisabled}${busyDisabled}><span data-icon="trash"></span>${htmlText('alerts.off.button')}</button>
     </div>
-    <p class="al-hint">${h('alerts.off.hint')}</p>
-    <p class="al-hint"><a class="text-link" href="/privacy">${h('alerts.privacy-link')}</a></p>
+    <p class="al-hint">${htmlText('alerts.off.hint')}</p>
+    <p class="al-hint"><a class="text-link" href="/privacy">${htmlText('alerts.privacy-link')}</a></p>
   </section>`;
 }
 
 // What to put back after a redraw: which pickers were open, what was typed in their
 // searches, how far their lists were scrolled, and which control had focus.
 function snapshot() {
-  const keep = {};
-  body.querySelectorAll('[data-keep][id]').forEach((el) => {
-    keep[el.id] = { open: el.open, value: el.value, scroll: el.scrollTop };
+  const kept = {};
+  body.querySelectorAll('[data-keep][id]').forEach((element) => {
+    kept[element.id] = { open: element.open, value: element.value, scroll: element.scrollTop };
   });
   const active = document.activeElement;
-  return { keep, focus: active && body.contains(active) ? active.id : null };
-}
-
-function restore(snap) {
-  for (const [id, saved] of Object.entries(snap.keep)) {
-    const el = body.querySelector(`#${CSS.escape(id)}`);
-    if (!el) continue;
-    if (el.tagName === 'DETAILS') el.open = saved.open;
-    else if (el.tagName === 'INPUT') {
-      el.value = saved.value;
-      if (saved.value) filterRegions(el.dataset.group, saved.value);
-    } else el.scrollTop = saved.scroll;
+  let focusId = null;
+  if (active && body.contains(active)) {
+    focusId = active.id;
   }
-  if (snap.focus) body.querySelector(`#${CSS.escape(snap.focus)}`)?.focus({ preventScroll: true });
+  return { kept, focusId };
 }
 
+// Puts back what snapshot() saved, after the panel was redrawn.
+function restore(savedView) {
+  for (const [id, saved] of Object.entries(savedView.kept)) {
+    const element = body.querySelector(`#${CSS.escape(id)}`);
+    if (!element) {
+      continue;
+    }
+    if (element.tagName === 'DETAILS') {
+      element.open = saved.open;
+    } else if (element.tagName === 'INPUT') {
+      element.value = saved.value;
+      if (saved.value) {
+        filterRegions(element.dataset.group, saved.value);
+      }
+    } else {
+      element.scrollTop = saved.scroll;
+    }
+  }
+  if (savedView.focusId) {
+    const focused = body.querySelector(`#${CSS.escape(savedView.focusId)}`);
+    if (focused) {
+      focused.focus({ preventScroll: true });
+    }
+  }
+}
+
+// Redraws the whole panel from the current state, keeping open pickers and focus.
 function render() {
-  if (!body) return;
-  const snap = snapshot();
+  if (!body) {
+    return;
+  }
+  const savedView = snapshot();
+  let tone = '';
+  let statusText = '';
+  if (statusMessage) {
+    tone = statusMessage.tone;
+    statusText = escapeHtml(statusMessage.text);
+  }
   body.innerHTML = `
-    <p id="alertsStatus" class="al-status" role="status" aria-live="polite" data-tone="${message?.tone || ''}">${message ? escapeHtml(message.text) : ''}</p>
+    <p id="alertsStatus" class="al-status" role="status" aria-live="polite" data-tone="${tone}">${statusText}</p>
     ${deviceSection()}
     ${prefsSection()}
     ${telegramSection()}
     ${footSection()}`;
   hydrateIcons(body);
-  restore(snap);
+  restore(savedView);
 }
 
 // The header bell: bell when something is on, bell-off when nothing is.
 function syncBell() {
   const button = document.getElementById('alertsBtn');
-  if (!button) return;
-  const on = state.push || state.telegram;
-  button.innerHTML = icon(on ? 'bell' : 'bell-off');
-  button.classList.toggle('on', on);
-  button.setAttribute('aria-label', t(on ? 'alerts.button-on' : 'alerts.button'));
+  if (!button) {
+    return;
+  }
+  const isOn = state.push === true || state.telegram === true;
+  let iconName = 'bell-off';
+  let labelKey = 'alerts.button';
+  if (isOn) {
+    iconName = 'bell';
+    labelKey = 'alerts.button-on';
+  }
+  button.innerHTML = icon(iconName);
+  button.classList.toggle('on', isOn);
+  button.setAttribute('aria-label', translate(labelKey));
 }
 
+// Hides the countries that do not match the typed text (by name or exact code).
 function filterRegions(group, query) {
-  const q = query.trim().toLowerCase();
-  let shown = 0;
+  const searchText = query.trim().toLowerCase();
+  let shownCount = 0;
   body.querySelectorAll(`#al-reg-list-${group} .al-region`).forEach((label) => {
-    const match = !q || label.dataset.name.includes(q) || label.dataset.code === q;
-    label.hidden = !match;
-    if (match) shown++;
+    const isMatch = !searchText || label.dataset.name.includes(searchText) || label.dataset.code === searchText;
+    label.hidden = !isMatch;
+    if (isMatch) {
+      shownCount += 1;
+    }
   });
-  body.querySelector(`#al-reg-empty-${group}`)?.classList.toggle('hidden', shown > 0);
+  const emptyNote = body.querySelector(`#al-reg-empty-${group}`);
+  if (emptyNote) {
+    emptyNote.classList.toggle('hidden', shownCount > 0);
+  }
 }
 
 /* -- Events -- */
 
+// A switch was clicked: push runs the permission flow, the others just flip a choice.
 function onSwitch(id) {
-  if (busy) return;
-  if (id === 'push') {
-    run(state.push ? disablePush : enablePush);
+  if (busy) {
     return;
   }
-  if (!PREF_SWITCHES.includes(id)) return;
+  if (id === 'push') {
+    if (state.push) {
+      run(disablePush);
+    } else {
+      run(enablePush);
+    }
+    return;
+  }
+  if (!PREF_SWITCHES.includes(id)) {
+    return;
+  }
   state.prefs[id] = !state.prefs[id];
   save();
   render();
   scheduleSync();
 }
 
+// A country checkbox changed: store the whole checked list, up to the limit.
 function onRegionChange(input) {
   const key = REGION_GROUPS[input.dataset.region];
-  const checked = [...body.querySelectorAll(`input[data-region="${input.dataset.region}"]:checked`)].map((i) => i.value);
-  if (checked.length > MAX_REGIONS) {
+  const checkedBoxes = [...body.querySelectorAll(`input[data-region="${input.dataset.region}"]:checked`)];
+  const checked = checkedBoxes.map((checkbox) => checkbox.value);
+  if (checked.length > MAXIMUM_REGIONS) {
     input.checked = false;
-    say(t('alerts.regions.hint', { max: MAX_REGIONS }), 'bad');
+    say(translate('alerts.regions.hint', { max: MAXIMUM_REGIONS }), 'bad');
     return;
   }
   state.prefs[key] = checked;
@@ -620,19 +964,25 @@ function onRegionChange(input) {
   scheduleSync();
 }
 
+// One click handler for the whole panel (switches and action buttons).
 function onClick(event) {
   const toggle = event.target.closest('[data-switch]');
-  if (toggle) return onSwitch(toggle.dataset.switch);
-  const act = event.target.closest('[data-act]');
-  if (!act || act.disabled) return;
-  switch (act.dataset.act) {
+  if (toggle) {
+    onSwitch(toggle.dataset.switch);
+    return;
+  }
+  const actionButton = event.target.closest('[data-act]');
+  if (!actionButton || actionButton.disabled) {
+    return;
+  }
+  switch (actionButton.dataset.act) {
     case 'link': run(linkTelegram); break;
     case 'unlink': run(unlinkTelegram); break;
     case 'check': run(checkTelegram); break;
     case 'test': run(sendTest); break;
     case 'off': run(turnOff); break;
     case 'clear-regions':
-      state.prefs[REGION_GROUPS[act.dataset.group]] = [];
+      state.prefs[REGION_GROUPS[actionButton.dataset.group]] = [];
       save();
       render();
       scheduleSync();
@@ -641,37 +991,55 @@ function onClick(event) {
   }
 }
 
+// Wires the panel and the header bell. Called once when the page starts.
 export function initAlerts() {
   body = document.getElementById('alertsBody');
-  const button = document.getElementById('alertsBtn');
-  if (!body) return;
+  const bellButton = document.getElementById('alertsBtn');
+  if (!body) {
+    return;
+  }
 
   body.addEventListener('click', onClick);
   body.addEventListener('change', (event) => {
-    if (event.target.matches('input[data-region]')) onRegionChange(event.target);
+    if (event.target.matches('input[data-region]')) {
+      onRegionChange(event.target);
+    }
   });
   body.addEventListener('input', (event) => {
-    if (event.target.matches('.al-reg-search')) filterRegions(event.target.dataset.group, event.target.value);
+    if (event.target.matches('.al-reg-search')) {
+      filterRegions(event.target.dataset.group, event.target.value);
+    }
   });
 
-  button?.addEventListener('click', async () => {
-    render();
-    openModal('alertsModal');
-    if (!config) {
-      await loadConfig();
+  if (bellButton) {
+    bellButton.addEventListener('click', async () => {
       render();
-    }
-    // Back from Telegram in another tab: this is where the page learns it is linked.
-    checkTelegram();
-  });
+      openModal('alertsModal');
+      if (!config) {
+        await loadConfig();
+        render();
+      }
+      // Back from Telegram in another tab: this is where the page learns it is linked.
+      checkTelegram();
+    });
+  }
 
   // Follows change while a device is on: the server's copy follows (debounced).
-  document.addEventListener('furst:follows', () => { render(); scheduleSync(); });
+  document.addEventListener('furst:follows', () => {
+    render();
+    scheduleSync();
+  });
   document.addEventListener('furst:data', () => render());
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && (state.linking || state.telegram)) checkTelegram();
+    if (!document.hidden && (state.linking || state.telegram)) {
+      checkTelegram();
+    }
   });
-  onChange(() => { syncBell(); render(); scheduleSync(); });
+  onChange(() => {
+    syncBell();
+    render();
+    scheduleSync();
+  });
 
   // Pending links don't survive a reload: the token's page is gone.
   state.linking = false;

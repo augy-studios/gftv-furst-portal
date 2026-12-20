@@ -5,6 +5,8 @@
 if (!window.dataLayer) {
   window.dataLayer = [];
 }
+// The standard Google tag helper: it must push the special `arguments` object,
+// not an array, which is what Google's script expects.
 function gtag() { window.dataLayer.push(arguments); }
 gtag('js', new Date());
 gtag('config', 'G-FMCYFTFPEL');

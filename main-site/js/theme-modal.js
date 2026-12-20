@@ -20,7 +20,8 @@ import {
 import { icon } from './icons.js';
 import { openModal } from './ui.js';
 
-function hour(hourOfDay) {
+// Formats an hour of the day as HH:00 for the time based note.
+function formatHour(hourOfDay) {
   return `${String(hourOfDay).padStart(2, '0')}:00`;
 }
 
@@ -32,7 +33,11 @@ function syncThemeButton() {
     return;
   }
   const mode = getStoredMode();
-  themeButton.innerHTML = icon(mode === 'dark' ? 'moon' : 'sun');
+  let iconName = 'sun';
+  if (mode === 'dark') {
+    iconName = 'moon';
+  }
+  themeButton.innerHTML = icon(iconName);
   themeButton.setAttribute('aria-label', translate('theme.button', { mode: translate(`theme.mode.${mode}`) }));
 }
 
@@ -53,8 +58,8 @@ function syncThemeModal() {
   if (note) {
     if (preference === 'time') {
       note.textContent = translate('theme.time-note', {
-        from: hour(LIGHT_FROM_HOUR),
-        until: hour(LIGHT_UNTIL_HOUR),
+        from: formatHour(LIGHT_FROM_HOUR),
+        until: formatHour(LIGHT_UNTIL_HOUR),
         mode: translate(`theme.mode.${resolved}`),
       });
       note.hidden = false;
@@ -99,6 +104,8 @@ function buildSwatches() {
   }
 }
 
+// Wires the theme dialog: draws the swatches, opens the dialog from the header
+// button, applies picks at once, and redraws when the mode or language changes.
 export function initThemeModal() {
   buildSwatches();
 

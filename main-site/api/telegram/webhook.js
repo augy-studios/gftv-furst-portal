@@ -18,8 +18,14 @@
 // A chat linked to a device uses that device's prefs, managed on the site;
 // commands that change prefs there answer so and suggest /unlink.
 //
-// The logic lives in handleUpdate(update, deps) so tests can run it with a
-// fake KV and fake Telegram; the route builds the real deps on demand.
+// Privacy: a chat only ever reads or changes its own record, found by the chat
+// id of the update Telegram sent (proved genuine by the secret header). The
+// record holds { prefs, locale, device, kind, updatedAt }: no name, no
+// username. `device` is the hashed device key, never the raw device id. Chat
+// ids are never logged.
+//
+// The logic lives in handleUpdate(update, dependencies) so tests can run it
+// with a fake KV and fake Telegram; the route builds the real ones on demand.
 
 import { route, readJson, send } from '../_lib/http.js';
 import { optionalEnv } from '../_lib/env.js';
@@ -27,88 +33,129 @@ import { safeEqual } from '../_lib/crypto.js';
 import { parsePrefs, parseLocale, isConId, LOCALES, MAX_FOLLOWS } from '../_lib/prefs.js';
 import { todayInSingapore } from '../_lib/dates.js';
 import { weekendCons, digestTelegram, formatDates, DEFAULT_PROMO_URL } from '../_lib/messages.js';
+import { escapeMarkdown } from '../_lib/telegram.js';
 
 const SEARCH_LIMIT = 8;
+const FOLLOWING_LIMIT = 20;
+const BUTTON_NAME_LENGTH = 40;
 const COMMANDS = ['start', 'help', 'week', 'search', 'follow', 'unfollow', 'following', 'digest', 'changes', 'reminders', 'new', 'bilingual', 'regions', 'settings', 'language', 'unlink', 'stop', 'chatid'];
+const HIDDEN_FROM_HELP = ['start', 'chatid'];
 const TOGGLES = { digest: 'digest', changes: 'changes', reminders: 'reminders', new: 'newCons', bilingual: 'digestBilingual' };
 const LANGUAGE_MAP = { zh: 'zh', ms: 'ms', ta: 'ta', tl: 'tl', fil: 'tl', id: 'id', in: 'id', en: 'en' };
 
-// "/search@FurstBot  sakura" -> { cmd: 'search', arg: 'sakura' }; null when not a command.
+// Text, or the fallback when the value is empty.
+function textOr(value, fallback) {
+  if (value) {
+    return value;
+  }
+  return fallback;
+}
+
+// "/search@FurstBot  sakura" -> { command: 'search', argument: 'sakura' }; null when not a command.
 export function parseCommand(text) {
-  const match = String(text || '').trim().match(/^\/([A-Za-z_]+)(?:@\w+)?(?:\s+([\s\S]*))?$/);
+  const match = String(textOr(text, '')).trim().match(/^\/([A-Za-z_]+)(?:@\w+)?(?:\s+([\s\S]*))?$/);
   if (!match) {
     return null;
   }
-  return { cmd: match[1].toLowerCase(), arg: (match[2] || '').trim() };
+  return { command: match[1].toLowerCase(), argument: textOr(match[2], '').trim() };
 }
 
 // Telegram's language_code ("zh-hans", "fil") to one of our six locales.
 export function localeFromTelegram(code) {
-  const prefix = String(code || '').toLowerCase().split(/[-_]/)[0];
-  return LANGUAGE_MAP[prefix] || 'en';
+  const prefix = String(textOr(code, '')).toLowerCase().split(/[-_]/)[0];
+  return textOr(LANGUAGE_MAP[prefix], 'en');
 }
 
-function norm(text) {
+// Lower case without accents, so "Café" matches "cafe".
+function normalise(text) {
   return String(text).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
+
+// 0 for cons that are upcoming or ongoing, 1 for undated, 2 for past.
+function searchGroup(con, today) {
+  if (!con.start_date) {
+    return 1;
+  }
+  const lastDay = textOr(con.end_date, con.start_date);
+  if (String(lastDay) >= today) {
+    return 0;
+  }
+  return 2;
+}
+
+// Orders two search hits: group, then date (past newest first), then names that
+// start with the search, then alphabetically.
+function compareHits(left, right, today, normalisedSearch) {
+  const leftGroup = searchGroup(left, today);
+  const rightGroup = searchGroup(right, today);
+  if (leftGroup !== rightGroup) {
+    return leftGroup - rightGroup;
+  }
+  const leftStart = textOr(left.start_date, '');
+  const rightStart = textOr(right.start_date, '');
+  if (leftStart !== rightStart) {
+    const leftIsEarlier = leftStart < rightStart;
+    if (leftGroup === 2) {
+      if (leftIsEarlier) {
+        return 1;
+      }
+      return -1;
+    }
+    if (leftIsEarlier) {
+      return -1;
+    }
+    return 1;
+  }
+  let leftRank = 1;
+  if (normalise(left.name).startsWith(normalisedSearch)) {
+    leftRank = 0;
+  }
+  let rightRank = 1;
+  if (normalise(right.name).startsWith(normalisedSearch)) {
+    rightRank = 0;
+  }
+  if (leftRank !== rightRank) {
+    return leftRank - rightRank;
+  }
+  return String(left.name).localeCompare(String(right.name));
 }
 
 // Cons matching every word of `text` in name, region, country or year. Upcoming
 // (and ongoing) first by date, then undated, then past, newest first.
 export function searchCons(rows, text, today) {
-  const words = norm(text).split(/\s+/).filter(Boolean);
+  const words = normalise(text).split(/\s+/).filter(Boolean);
   if (words.length === 0) {
     return [];
   }
-  let names = null;
+  let countryNames = null;
   try {
-    names = new Intl.DisplayNames(['en'], { type: 'region' });
+    countryNames = new Intl.DisplayNames(['en'], { type: 'region' });
   } catch {
-    names = null;
+    countryNames = null;
   }
   const hits = rows.filter((con) => {
     let country = '';
-    if (con.country && names) {
-      country = names.of(String(con.country).toUpperCase()) || '';
+    if (con.country && countryNames) {
+      country = textOr(countryNames.of(String(con.country).toUpperCase()), '');
     }
-    const hay = norm(`${con.name} ${con.region || ''} ${country} ${con.country || ''} ${con.year || ''}`);
-    return words.every((w) => hay.includes(w));
+    const searchable = normalise(`${con.name} ${textOr(con.region, '')} ${country} ${textOr(con.country, '')} ${textOr(con.year, '')}`);
+    return words.every((word) => searchable.includes(word));
   });
-  const group = (con) => {
-    const end = con.end_date || con.start_date;
-    if (!con.start_date) {
-      return 1;
-    }
-    return String(end) >= today ? 0 : 2;
-  };
-  const first = norm(text);
-  return hits.sort((a, b) => {
-    const ga = group(a);
-    const gb = group(b);
-    if (ga !== gb) {
-      return ga - gb;
-    }
-    const sa = a.start_date || '';
-    const sb = b.start_date || '';
-    if (sa !== sb) {
-      return ga === 2 ? (sa < sb ? 1 : -1) : sa < sb ? -1 : 1;
-    }
-    const pa = norm(a.name).startsWith(first) ? 0 : 1;
-    const pb = norm(b.name).startsWith(first) ? 0 : 1;
-    return pa - pb || String(a.name).localeCompare(String(b.name));
-  });
+  const normalisedSearch = normalise(text);
+  return hits.sort((left, right) => compareHits(left, right, today, normalisedSearch));
 }
 
-function esc(text) {
-  return String(text).replace(/([\\*_~`|[\]#>=<])/g, '\\$1');
-}
-
-// One line of a list: "Name (2026), 11 Dec 2026, Singapore".
-function conLine(con, locale, t) {
-  const dates = formatDates(con.start_date, con.end_date, con.date_text, locale, t);
-  let place = con.region || '';
+// One line of a list: "Name (2026)" and "11 Dec 2026, Singapore".
+function conLine(con, locale, translate) {
+  const dates = formatDates(con.start_date, con.end_date, con.date_text, locale, translate);
+  let place = textOr(con.region, '');
   if (con.country) {
+    let displayLocale = locale;
+    if (locale === 'tl') {
+      displayLocale = 'fil';
+    }
     try {
-      place = new Intl.DisplayNames([locale === 'tl' ? 'fil' : locale], { type: 'region' }).of(String(con.country).toUpperCase()) || place;
+      place = textOr(new Intl.DisplayNames([displayLocale], { type: 'region' }).of(String(con.country).toUpperCase()), place);
     } catch {
       // keep the region as the sheet wrote it
     }
@@ -116,65 +163,104 @@ function conLine(con, locale, t) {
   return { name: `${con.name} (${con.year})`, detail: [dates, place].filter(Boolean).join(', ') };
 }
 
-function listRich(title, cons, locale, t) {
-  const lines = cons.map((con) => conLine(con, locale, t));
-  const markdown = `# ${esc(title)}\n\n${lines.map((l) => `**${esc(l.name)}**\n${esc(l.detail)}`).join('\n\n')}`;
-  const fallback = `${title}\n\n${lines.map((l) => `${l.name}\n${l.detail}`).join('\n\n')}`;
-  return { markdown, fallback };
+// A titled list of cons as a rich message with a plain fallback.
+function listRich(title, cons, locale, translate) {
+  const lines = cons.map((con) => conLine(con, locale, translate));
+  const markdownBlocks = lines.map((line) => `**${escapeMarkdown(line.name)}**\n${escapeMarkdown(line.detail)}`);
+  const fallbackBlocks = lines.map((line) => `${line.name}\n${line.detail}`);
+  return {
+    markdown: `# ${escapeMarkdown(title)}\n\n${markdownBlocks.join('\n\n')}`,
+    fallback: `${title}\n\n${fallbackBlocks.join('\n\n')}`,
+  };
 }
 
-function keyboard(cons, follows, t, locale) {
+// One Follow / Unfollow button per con. callback_data is "f:<id>" or "u:<id>".
+function keyboard(cons, follows, translate, locale) {
   const followed = new Set(follows);
   return {
     inline_keyboard: cons.map((con) => {
-      const on = followed.has(con.id);
-      const label = t(locale, on ? 'bot.button.unfollow' : 'bot.button.follow');
-      return [{ text: `${label}: ${String(con.name).slice(0, 40)} ${con.year}`, callback_data: `${on ? 'u' : 'f'}:${con.id}` }];
+      const isFollowed = followed.has(con.id);
+      let labelKey = 'bot.button.follow';
+      let action = 'f';
+      if (isFollowed) {
+        labelKey = 'bot.button.unfollow';
+        action = 'u';
+      }
+      const label = translate(locale, labelKey);
+      return [{ text: `${label}: ${String(con.name).slice(0, BUTTON_NAME_LENGTH)} ${con.year}`, callback_data: `${action}:${con.id}` }];
     }),
   };
 }
 
-function helpRich(locale, t) {
-  const rows = COMMANDS.filter((c) => c !== 'start' && c !== 'chatid').map((c) => [`/${c}`, t(locale, `bot.help.${c}`)]);
-  const table = ['| Command | |', '| --- | --- |', ...rows.map(([c, d]) => `| ${esc(c)} | ${esc(d)} |`)].join('\n');
-  const markdown = `# ${esc(t(locale, 'bot.help.title'))}\n\n${esc(t(locale, 'bot.help.intro'))}\n\n${table}`;
-  const fallback = [t(locale, 'bot.help.title'), t(locale, 'bot.help.intro'), ...rows.map(([c, d]) => `${c}  ${d}`)].join('\n');
-  return { markdown, fallback };
+// The /help message: the command list as a table.
+function helpRich(locale, translate) {
+  const commandNames = COMMANDS.filter((name) => !HIDDEN_FROM_HELP.includes(name));
+  const rows = commandNames.map((name) => [`/${name}`, translate(locale, `bot.help.${name}`)]);
+  const tableRows = rows.map(([name, description]) => `| ${escapeMarkdown(name)} | ${escapeMarkdown(description)} |`);
+  const table = ['| Command | |', '| --- | --- |', ...tableRows].join('\n');
+  const title = translate(locale, 'bot.help.title');
+  const intro = translate(locale, 'bot.help.intro');
+  return {
+    markdown: `# ${escapeMarkdown(title)}\n\n${escapeMarkdown(intro)}\n\n${table}`,
+    fallback: [title, intro, ...rows.map(([name, description]) => `${name}  ${description}`)].join('\n'),
+  };
 }
 
-function onOff(value, t, locale) {
-  return t(locale, value ? 'bot.state.on' : 'bot.state.off');
+function onOff(value, translate, locale) {
+  if (value) {
+    return translate(locale, 'bot.state.on');
+  }
+  return translate(locale, 'bot.state.off');
 }
 
-function parseSwitch(arg) {
-  const v = arg.trim().toLowerCase();
-  if (['on', 'yes', 'true', '1'].includes(v)) {
+// "on" / "off" and a few spellings of each; null when it is neither.
+function parseSwitch(argument) {
+  const word = argument.trim().toLowerCase();
+  if (['on', 'yes', 'true', '1'].includes(word)) {
     return true;
   }
-  if (['off', 'no', 'false', '0'].includes(v)) {
+  if (['off', 'no', 'false', '0'].includes(word)) {
     return false;
   }
   return null;
 }
 
+// The chat record exactly as it may be stored: prefs, locale, linked device
+// key, chat type and update time. Anything else on the object (for example a
+// name an older version kept) is dropped on save.
+function storedChat(record) {
+  return {
+    prefs: record.prefs,
+    locale: record.locale,
+    device: textOr(record.device, null),
+    kind: 'private',
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 // ---------------------------------------------------------------------------
 
-export async function handleUpdate(update, deps) {
+// Handles one Telegram update. `dependencies` holds the stores and senders
+// (see realDependencies); tests pass fakes.
+export async function handleUpdate(update, dependencies) {
   if (update.callback_query) {
-    return handleCallback(update.callback_query, deps);
+    return handleCallback(update.callback_query, dependencies);
   }
   const message = update.message;
   if (!message || !message.chat) {
     return;
   }
   const chat = message.chat;
-  const text = typeof message.text === 'string' ? message.text.trim() : '';
+  let text = '';
+  if (typeof message.text === 'string') {
+    text = message.text.trim();
+  }
   const parsed = parseCommand(text);
-  const quiet = (promise) => Promise.resolve(promise).catch((error) => console.warn(`[furst] telegram reply: ${error.message}`));
 
   if (chat.type !== 'private') {
-    if (parsed && parsed.cmd === 'chatid') {
-      await quiet(deps.tg.sendTelegram(chat.id, deps.t('en', 'bot.chatid.group', { id: chat.id })));
+    // Staff use /chatid in a group to learn its id for TELEGRAM_STAFF_CHAT_ID.
+    if (parsed && parsed.command === 'chatid') {
+      await quietly(dependencies.telegram.sendTelegram(chat.id, dependencies.translate('en', 'bot.chatid.group', { id: chat.id })));
     }
     return;
   }
@@ -182,273 +268,396 @@ export async function handleUpdate(update, deps) {
     return;
   }
 
-  const from = message.from || {};
-  const key = String(chat.id);
-  let rec = await deps.chats.get(key);
-  if (!rec) {
-    rec = { prefs: parsePrefs(undefined), locale: localeFromTelegram(from.language_code), device: null, kind: 'private', name: String(from.first_name || from.username || '').slice(0, 64), updatedAt: new Date().toISOString() };
+  const session = await openSession(chat, message.from, dependencies);
+  let command = 'search';
+  let argument = text;
+  if (parsed) {
+    command = parsed.command;
+    argument = parsed.argument;
   }
-  const locale = rec.locale || 'en';
-  const t = deps.t;
+  return runCommand(command, argument, session, dependencies);
+}
+
+// Logs a failed reply and carries on: one undeliverable message must not stop
+// the update.
+function quietly(promise) {
+  return Promise.resolve(promise).catch((error) => console.warn(`[furst] telegram reply failed: ${error.message}`));
+}
+
+// Loads (or starts) the record of THIS chat, and the device it is linked to,
+// and gives the command handlers helpers bound to this chat only.
+async function openSession(chat, sender, dependencies) {
+  const key = String(chat.id);
+  let record = await dependencies.chats.get(key);
+  if (!record) {
+    let languageCode = '';
+    if (sender) {
+      languageCode = sender.language_code;
+    }
+    record = { prefs: parsePrefs(undefined), locale: localeFromTelegram(languageCode), device: null, kind: 'private', updatedAt: new Date().toISOString() };
+  }
+  const translate = dependencies.translate;
 
   let device = null;
-  if (rec.device) {
-    device = await deps.devices.get(rec.device);
+  if (record.device) {
+    device = await dependencies.devices.get(record.device);
     if (!device) {
-      rec.device = null;
+      record.device = null;
     }
   }
   const linked = Boolean(device);
-  const prefs = linked ? device.prefs : rec.prefs;
-  const say = (key2, params, extra) => quiet(deps.tg.sendTelegram(chat.id, t(locale, key2, params), extra));
-  const rich = (r, extra) => quiet(deps.tg.sendRich(chat.id, r, extra));
-  const save = async () => {
-    rec.updatedAt = new Date().toISOString();
-    await deps.chats.set(key, rec);
+  let prefs = record.prefs;
+  if (linked) {
+    prefs = device.prefs;
+  }
+
+  // `locale` is fixed for the whole update: replies use the language the chat
+  // had when the message arrived.
+  const session = { chatId: chat.id, key, record, device, linked, prefs, translate, locale: record.locale };
+  session.sendText = (text) => dependencies.telegram.sendTelegram(chat.id, text);
+  session.say = (messageKey, parameters, extra) => quietly(dependencies.telegram.sendTelegram(chat.id, translate(session.locale, messageKey, parameters), extra));
+  session.rich = (richMessage, extra) => quietly(dependencies.telegram.sendRich(chat.id, richMessage, extra));
+  session.save = async () => {
+    session.record = { ...storedChat(session.record) };
+    await dependencies.chats.set(key, session.record);
   };
   // Changes prefs on a standalone chat; a linked chat is told to use the site.
-  const change = async (patch) => {
-    if (linked) {
-      await say('bot.managed');
+  session.change = async (patch) => {
+    if (session.linked) {
+      await session.say('bot.managed');
       return false;
     }
     try {
-      rec.prefs = parsePrefs({ ...rec.prefs, ...patch });
+      session.record.prefs = parsePrefs({ ...session.record.prefs, ...patch });
     } catch {
-      await say('bot.error.limit', { max: MAX_FOLLOWS });
+      await session.say('bot.error.limit', { max: MAX_FOLLOWS });
       return false;
     }
-    await save();
+    await session.save();
     return true;
   };
+  return session;
+}
 
-  const cmd = parsed ? parsed.cmd : 'search';
-  const arg = parsed ? parsed.arg : text;
+// Runs one command (plain text counts as /search).
+async function runCommand(command, argument, session, dependencies) {
+  const { translate } = session;
 
-  if (cmd === 'chatid') {
-    return say('bot.chatid.private', { id: chat.id });
+  if (command === 'chatid') {
+    return session.say('bot.chatid.private', { id: session.chatId });
   }
-
-  if (cmd === 'start') {
-    if (arg) {
-      const deviceId = await deps.linkTokens.take(arg);
-      const target = deviceId ? await deps.devices.get(deviceId) : null;
-      if (!target) {
-        return say('bot.start.bad_token');
-      }
-      // One chat per device: release the previous one.
-      if (target.telegram && String(target.telegram) !== key) {
-        const old = await deps.chats.get(String(target.telegram));
-        if (old && old.device === deviceId) {
-          old.device = null;
-          await deps.chats.set(String(target.telegram), old);
-        }
-      }
-      rec.device = deviceId;
-      rec.locale = target.locale || rec.locale;
-      target.telegram = key;
-      target.updatedAt = new Date().toISOString();
-      await deps.devices.set(deviceId, target);
-      await save();
-      return say('bot.start.linked');
-    }
-    await save();
-    await say('bot.start.welcome');
-    return rich(helpRich(locale, t));
+  if (command === 'start') {
+    return startCommand(argument, session, dependencies);
   }
-
-  if (cmd === 'help' || !COMMANDS.includes(cmd)) {
-    return rich(helpRich(locale, t));
+  if (command === 'help' || !COMMANDS.includes(command)) {
+    return session.rich(helpRich(session.locale, translate));
   }
-
-  if (cmd === 'language') {
-    const code = arg.toLowerCase();
-    if (!LOCALES.includes(code)) {
-      return say('bot.language.usage', { list: LOCALES.join(', ') });
-    }
-    rec.locale = parseLocale(code);
-    await save();
-    return quiet(deps.tg.sendTelegram(chat.id, t(rec.locale, 'bot.language.set', { code: rec.locale })));
+  if (command === 'language') {
+    return languageCommand(argument, session);
   }
-
-  if (cmd === 'unlink') {
-    if (!linked) {
-      return say('bot.unlink.none');
-    }
-    const deviceId = rec.device;
-    rec.prefs = parsePrefs(device.prefs);
-    rec.device = null;
-    device.telegram = null;
-    device.updatedAt = new Date().toISOString();
-    await deps.devices.set(deviceId, device);
-    await save();
-    return say('bot.unlink.done');
+  if (command === 'unlink') {
+    return unlinkCommand(session, dependencies);
   }
-
-  if (cmd === 'stop') {
-    if (linked) {
-      device.telegram = null;
-      await deps.devices.set(rec.device, device);
-    }
-    await deps.chats.delete(key);
-    return quiet(deps.tg.sendTelegram(chat.id, t(locale, 'bot.stop.done')));
+  if (command === 'stop') {
+    return stopCommand(session, dependencies);
   }
-
-  const today = deps.today();
-
-  if (cmd === 'settings') {
-    return rich(settingsRich(prefs, rec.locale, linked, t));
+  if (command === 'settings') {
+    return session.rich(settingsRich(session.prefs, session.locale, session.linked, translate));
   }
-
-  if (TOGGLES[cmd]) {
-    const field = TOGGLES[cmd];
-    const wanted = parseSwitch(arg);
-    if (wanted === null) {
-      return say('bot.toggle.usage', { command: cmd, state: onOff(prefs[field], t, locale) });
-    }
-    if (await change({ [field]: wanted })) {
-      return say(`bot.${cmd}.${wanted ? 'on' : 'off'}`);
-    }
-    return;
+  if (TOGGLES[command]) {
+    return toggleCommand(command, argument, session);
   }
-
-  if (cmd === 'regions') {
-    const all = t(locale, 'bot.regions.all');
-    if (!arg) {
-      return say('bot.regions.current', { digest: prefs.digestRegions.join(', ') || all, news: prefs.newRegions.join(', ') || all });
-    }
-    let list;
-    if (/^(all|any|\*)$/i.test(arg)) {
-      list = [];
-    } else {
-      list = [...new Set(arg.toLowerCase().split(/[\s,;]+/).filter(Boolean))];
-      if (!list.every((code) => /^[a-z]{2}$/.test(code))) {
-        return say('bot.regions.usage');
-      }
-    }
-    if (await change({ digestRegions: list, newRegions: list })) {
-      return say('bot.regions.set', { regions: list.join(', ') || all });
-    }
-    return;
+  if (command === 'regions') {
+    return regionsCommand(argument, session);
   }
-
   // Everything below needs the list of cons.
-  const rows = await deps.loadCons();
+  const rows = await dependencies.loadCons();
+  const today = dependencies.today();
+  if (command === 'week') {
+    return weekCommand(rows, today, session, dependencies);
+  }
+  if (command === 'following') {
+    return followingCommand(rows, session);
+  }
+  return searchCommand(command, argument, rows, today, session);
+}
 
-  if (cmd === 'week') {
-    const list = weekendCons(rows, today);
-    if (list.length === 0) {
-      return say('bot.week.empty');
+// /start: welcome, or link this chat to the device that made the token.
+async function startCommand(argument, session, dependencies) {
+  const { record, key } = session;
+  if (!argument) {
+    await session.save();
+    await session.say('bot.start.welcome');
+    return session.rich(helpRich(session.locale, session.translate));
+  }
+  // The token maps to the device's hashed key.
+  const deviceKey = await dependencies.linkTokens.take(argument);
+  let target = null;
+  if (deviceKey) {
+    target = await dependencies.devices.get(deviceKey);
+  }
+  if (!target) {
+    return session.say('bot.start.bad_token');
+  }
+  // One chat per device: release the previous one.
+  if (target.telegram && String(target.telegram) !== key) {
+    const previousChat = await dependencies.chats.get(String(target.telegram));
+    if (previousChat && previousChat.device === deviceKey) {
+      previousChat.device = null;
+      await dependencies.chats.set(String(target.telegram), storedChat(previousChat));
     }
-    return rich(digestTelegram(list, { bilingual: prefs.digestBilingual, locale, t, promoUrl: deps.promoUrl }));
   }
+  record.device = deviceKey;
+  if (target.locale) {
+    record.locale = target.locale;
+  }
+  target.telegram = key;
+  target.updatedAt = new Date().toISOString();
+  await dependencies.devices.set(deviceKey, target);
+  await session.save();
+  return session.say('bot.start.linked');
+}
 
-  if (cmd === 'following') {
-    const wanted = new Set(prefs.follows);
-    const list = rows.filter((c) => wanted.has(c.id)).sort((a, b) => String(a.start_date || '9999').localeCompare(String(b.start_date || '9999')));
-    if (list.length === 0) {
-      return say('bot.following.empty');
+// /language <code>
+async function languageCommand(argument, session) {
+  const code = argument.toLowerCase();
+  if (!LOCALES.includes(code)) {
+    return session.say('bot.language.usage', { list: LOCALES.join(', ') });
+  }
+  session.record.locale = parseLocale(code);
+  await session.save();
+  // Confirm in the language just chosen, not the one the chat had.
+  const confirmation = session.translate(session.record.locale, 'bot.language.set', { code: session.record.locale });
+  return quietly(session.sendText(confirmation));
+}
+
+// /unlink: keep the device's prefs on this chat and let go of the device.
+async function unlinkCommand(session, dependencies) {
+  if (!session.linked) {
+    return session.say('bot.unlink.none');
+  }
+  const deviceKey = session.record.device;
+  session.record.prefs = parsePrefs(session.device.prefs);
+  session.record.device = null;
+  session.device.telegram = null;
+  session.device.updatedAt = new Date().toISOString();
+  await dependencies.devices.set(deviceKey, session.device);
+  await session.save();
+  return session.say('bot.unlink.done');
+}
+
+// /stop: forget this chat completely.
+async function stopCommand(session, dependencies) {
+  if (session.linked) {
+    session.device.telegram = null;
+    await dependencies.devices.set(session.record.device, session.device);
+  }
+  await dependencies.chats.delete(session.key);
+  return session.say('bot.stop.done');
+}
+
+// /digest, /changes, /reminders, /new, /bilingual on|off
+async function toggleCommand(command, argument, session) {
+  const field = TOGGLES[command];
+  const wanted = parseSwitch(argument);
+  if (wanted === null) {
+    return session.say('bot.toggle.usage', { command, state: onOff(session.prefs[field], session.translate, session.locale) });
+  }
+  if (await session.change({ [field]: wanted })) {
+    let state = 'off';
+    if (wanted) {
+      state = 'on';
     }
-    const shown = list.slice(0, 20);
-    return rich(listRich(t(locale, 'bot.following.title', { count: list.length }), shown, locale, t), { reply_markup: keyboard(shown, prefs.follows, t, locale) });
+    return session.say(`bot.${command}.${state}`);
   }
+}
 
-  if (!arg) {
-    return say('bot.search.usage');
+// /regions <codes|all>
+async function regionsCommand(argument, session) {
+  const { prefs } = session;
+  const everywhere = session.translate(session.locale, 'bot.regions.all');
+  if (!argument) {
+    return session.say('bot.regions.current', {
+      digest: textOr(prefs.digestRegions.join(', '), everywhere),
+      news: textOr(prefs.newRegions.join(', '), everywhere),
+    });
   }
+  let regions;
+  if (/^(all|any|\*)$/i.test(argument)) {
+    regions = [];
+  } else {
+    regions = [...new Set(argument.toLowerCase().split(/[\s,;]+/).filter(Boolean))];
+    if (!regions.every((code) => /^[a-z]{2}$/.test(code))) {
+      return session.say('bot.regions.usage');
+    }
+  }
+  if (await session.change({ digestRegions: regions, newRegions: regions })) {
+    return session.say('bot.regions.set', { regions: textOr(regions.join(', '), everywhere) });
+  }
+}
 
-  // /search, plain text, /follow and /unfollow share the matching.
-  const scope = cmd === 'unfollow' ? rows.filter((c) => prefs.follows.includes(c.id)) : rows;
-  let hits = searchCons(scope, arg, today);
-  if (isConId(arg)) {
-    hits = scope.filter((c) => c.id === arg);
+// /week: this week's cons, in the house format when bilingual is on.
+async function weekCommand(rows, today, session, dependencies) {
+  const list = weekendCons(rows, today);
+  if (list.length === 0) {
+    return session.say('bot.week.empty');
+  }
+  const message = digestTelegram(list, { bilingual: session.prefs.digestBilingual, locale: session.locale, t: session.translate, promoUrl: dependencies.promoUrl });
+  return session.rich(message);
+}
+
+// /following: the cons this chat follows, soonest first.
+async function followingCommand(rows, session) {
+  const { prefs, translate } = session;
+  const locale = session.locale;
+  const wanted = new Set(prefs.follows);
+  const list = rows
+    .filter((con) => wanted.has(con.id))
+    .sort((left, right) => String(textOr(left.start_date, '9999')).localeCompare(String(textOr(right.start_date, '9999'))));
+  if (list.length === 0) {
+    return session.say('bot.following.empty');
+  }
+  const shown = list.slice(0, FOLLOWING_LIMIT);
+  const title = translate(locale, 'bot.following.title', { count: list.length });
+  return session.rich(listRich(title, shown, locale, translate), { reply_markup: keyboard(shown, prefs.follows, translate, locale) });
+}
+
+// /search, plain text, /follow and /unfollow share the matching.
+async function searchCommand(command, argument, rows, today, session) {
+  const { prefs, translate } = session;
+  const locale = session.locale;
+  if (!argument) {
+    return session.say('bot.search.usage');
+  }
+  let scope = rows;
+  if (command === 'unfollow') {
+    scope = rows.filter((con) => prefs.follows.includes(con.id));
+  }
+  let hits = searchCons(scope, argument, today);
+  if (isConId(argument)) {
+    hits = scope.filter((con) => con.id === argument);
   }
   if (hits.length === 0) {
-    return say(cmd === 'unfollow' ? 'bot.unfollow.none' : 'bot.search.none', { text: arg });
+    let noneKey = 'bot.search.none';
+    if (command === 'unfollow') {
+      noneKey = 'bot.unfollow.none';
+    }
+    return session.say(noneKey, { text: argument });
   }
 
-  if (cmd === 'follow' || cmd === 'unfollow') {
-    let pick = null;
-    if (hits.length === 1) {
-      pick = hits[0];
-    } else {
-      const exact = hits.filter((c) => norm(c.name) === norm(arg));
-      if (exact.length === 1) {
-        pick = exact[0];
-      }
-    }
+  if (command === 'follow' || command === 'unfollow') {
+    const pick = pickOne(hits, argument);
     if (pick) {
-      const next = cmd === 'follow' ? [...new Set([...prefs.follows, pick.id])] : prefs.follows.filter((id) => id !== pick.id);
-      if (await change({ follows: next })) {
-        return say(cmd === 'follow' ? 'bot.follow.done' : 'bot.unfollow.done', { name: pick.name, year: pick.year });
+      let follows;
+      let doneKey;
+      if (command === 'follow') {
+        follows = [...new Set([...prefs.follows, pick.id])];
+        doneKey = 'bot.follow.done';
+      } else {
+        follows = prefs.follows.filter((followedId) => followedId !== pick.id);
+        doneKey = 'bot.unfollow.done';
+      }
+      if (await session.change({ follows })) {
+        return session.say(doneKey, { name: pick.name, year: pick.year });
       }
       return;
     }
   }
 
   const shown = hits.slice(0, SEARCH_LIMIT);
-  const title = t(locale, cmd === 'search' ? 'bot.search.title' : 'bot.search.choose', { count: hits.length });
-  return rich(listRich(title, shown, locale, t), { reply_markup: keyboard(shown, prefs.follows, t, locale) });
+  let titleKey = 'bot.search.choose';
+  if (command === 'search') {
+    titleKey = 'bot.search.title';
+  }
+  const title = translate(locale, titleKey, { count: hits.length });
+  return session.rich(listRich(title, shown, locale, translate), { reply_markup: keyboard(shown, prefs.follows, translate, locale) });
 }
 
-function settingsRich(prefs, locale, linked, t) {
-  const all = t(locale, 'bot.regions.all');
+// The one con meant: the only hit, or the only one named exactly like the
+// search. Null when it is still unclear.
+function pickOne(hits, argument) {
+  if (hits.length === 1) {
+    return hits[0];
+  }
+  const exact = hits.filter((con) => normalise(con.name) === normalise(argument));
+  if (exact.length === 1) {
+    return exact[0];
+  }
+  return null;
+}
+
+// The /settings message: every pref as a table.
+function settingsRich(prefs, locale, linked, translate) {
+  const everywhere = translate(locale, 'bot.regions.all');
   const rows = [
-    [t(locale, 'bot.label.digest'), onOff(prefs.digest, t, locale)],
-    [t(locale, 'bot.label.bilingual'), onOff(prefs.digestBilingual, t, locale)],
-    [t(locale, 'bot.label.regions'), prefs.digestRegions.join(', ') || all],
-    [t(locale, 'bot.label.changes'), onOff(prefs.changes, t, locale)],
-    [t(locale, 'bot.label.reminders'), onOff(prefs.reminders, t, locale)],
-    [t(locale, 'bot.label.new'), onOff(prefs.newCons, t, locale)],
-    [t(locale, 'bot.label.newRegions'), prefs.newRegions.join(', ') || all],
-    [t(locale, 'bot.label.following'), String(prefs.follows.length)],
-    [t(locale, 'bot.label.language'), locale],
+    [translate(locale, 'bot.label.digest'), onOff(prefs.digest, translate, locale)],
+    [translate(locale, 'bot.label.bilingual'), onOff(prefs.digestBilingual, translate, locale)],
+    [translate(locale, 'bot.label.regions'), textOr(prefs.digestRegions.join(', '), everywhere)],
+    [translate(locale, 'bot.label.changes'), onOff(prefs.changes, translate, locale)],
+    [translate(locale, 'bot.label.reminders'), onOff(prefs.reminders, translate, locale)],
+    [translate(locale, 'bot.label.new'), onOff(prefs.newCons, translate, locale)],
+    [translate(locale, 'bot.label.newRegions'), textOr(prefs.newRegions.join(', '), everywhere)],
+    [translate(locale, 'bot.label.following'), String(prefs.follows.length)],
+    [translate(locale, 'bot.label.language'), locale],
   ];
-  const note = linked ? t(locale, 'bot.managed') : t(locale, 'bot.settings.standalone');
-  const table = ['| | |', '| --- | --- |', ...rows.map(([a, b]) => `| ${esc(a)} | ${esc(b)} |`)].join('\n');
+  let note = translate(locale, 'bot.settings.standalone');
+  if (linked) {
+    note = translate(locale, 'bot.managed');
+  }
+  const tableRows = rows.map(([label, value]) => `| ${escapeMarkdown(label)} | ${escapeMarkdown(value)} |`);
+  const table = ['| | |', '| --- | --- |', ...tableRows].join('\n');
+  const title = translate(locale, 'bot.settings.title');
   return {
-    markdown: `# ${esc(t(locale, 'bot.settings.title'))}\n\n${table}\n\n${esc(note)}`,
-    fallback: `${t(locale, 'bot.settings.title')}\n\n${rows.map(([a, b]) => `${a}: ${b}`).join('\n')}\n\n${note}`,
+    markdown: `# ${escapeMarkdown(title)}\n\n${table}\n\n${escapeMarkdown(note)}`,
+    fallback: `${title}\n\n${rows.map(([label, value]) => `${label}: ${value}`).join('\n')}\n\n${note}`,
   };
 }
 
-async function handleCallback(query, deps) {
-  const t = deps.t;
-  const quiet = (promise) => Promise.resolve(promise).catch((error) => console.warn(`[furst] telegram callback: ${error.message}`));
-  const answer = (text) => quiet(deps.tg.answerCallbackQuery(query.id, text));
-  const message = query.message;
-  const match = String(query.data || '').match(/^([fu]):(.+)$/);
+// A tap on a Follow / Unfollow button. It changes only the record of the chat
+// the button was pressed in.
+async function handleCallback(callbackQuery, dependencies) {
+  const translate = dependencies.translate;
+  const answer = (text) => quietly(dependencies.telegram.answerCallbackQuery(callbackQuery.id, text));
+  const message = callbackQuery.message;
+  const match = String(textOr(callbackQuery.data, '')).match(/^([fu]):(.+)$/);
   if (!message || !message.chat || message.chat.type !== 'private' || !match || !isConId(match[2])) {
     return answer('');
   }
   const key = String(message.chat.id);
-  const rec = await deps.chats.get(key);
-  const locale = (rec && rec.locale) || localeFromTelegram(query.from && query.from.language_code);
-  if (!rec) {
-    return answer(t(locale, 'bot.callback.start_first'));
+  const record = await dependencies.chats.get(key);
+  let languageCode = '';
+  if (callbackQuery.from) {
+    languageCode = callbackQuery.from.language_code;
   }
-  let device = null;
-  if (rec.device) {
-    device = await deps.devices.get(rec.device);
+  let locale = localeFromTelegram(languageCode);
+  if (record && record.locale) {
+    locale = record.locale;
   }
-  if (device) {
-    return answer(t(locale, 'bot.managed'));
+  if (!record) {
+    return answer(translate(locale, 'bot.callback.start_first'));
+  }
+  if (record.device && (await dependencies.devices.get(record.device))) {
+    return answer(translate(locale, 'bot.managed'));
   }
   const follow = match[1] === 'f';
-  const id = match[2];
-  const next = follow ? [...new Set([...rec.prefs.follows, id])] : rec.prefs.follows.filter((x) => x !== id);
-  try {
-    rec.prefs = parsePrefs({ ...rec.prefs, follows: next });
-  } catch {
-    return answer(t(locale, 'bot.error.limit', { max: MAX_FOLLOWS }));
+  const conId = match[2];
+  let follows;
+  if (follow) {
+    follows = [...new Set([...record.prefs.follows, conId])];
+  } else {
+    follows = record.prefs.follows.filter((followedId) => followedId !== conId);
   }
-  rec.updatedAt = new Date().toISOString();
-  await deps.chats.set(key, rec);
+  try {
+    record.prefs = parsePrefs({ ...record.prefs, follows });
+  } catch {
+    return answer(translate(locale, 'bot.error.limit', { max: MAX_FOLLOWS }));
+  }
+  await dependencies.chats.set(key, storedChat(record));
 
-  let name = id;
+  let name = conId;
   let year = '';
   try {
-    const found = (await deps.loadCons()).find((c) => c.id === id);
+    const found = (await dependencies.loadCons()).find((con) => con.id === conId);
     if (found) {
       name = found.name;
       year = found.year;
@@ -456,65 +665,95 @@ async function handleCallback(query, deps) {
   } catch {
     // the toast just shows the id
   }
-  await answer(t(locale, follow ? 'bot.follow.done' : 'bot.unfollow.done', { name, year }));
-
-  // Flip the tapped button so the keyboard shows the new state.
-  if (message.reply_markup && message.reply_markup.inline_keyboard) {
-    const rowsOut = message.reply_markup.inline_keyboard.map((row) => row.map((button) => {
-      if (button.callback_data !== query.data) {
-        return button;
-      }
-      const rest = String(button.text).replace(/^[^:]*:\s*/, '');
-      const label = t(locale, follow ? 'bot.button.unfollow' : 'bot.button.follow');
-      return { text: `${label}: ${rest}`, callback_data: `${follow ? 'u' : 'f'}:${id}` };
-    }));
-    await quiet(deps.tg.callBot('editMessageReplyMarkup', { chat_id: message.chat.id, message_id: message.message_id, reply_markup: { inline_keyboard: rowsOut } }));
+  let doneKey = 'bot.unfollow.done';
+  if (follow) {
+    doneKey = 'bot.follow.done';
   }
+  await answer(translate(locale, doneKey, { name, year }));
+  await flipButton(callbackQuery, message, follow, conId, locale, dependencies);
+}
+
+// Flips the tapped button so the keyboard shows the new state.
+async function flipButton(callbackQuery, message, follow, conId, locale, dependencies) {
+  if (!message.reply_markup || !message.reply_markup.inline_keyboard) {
+    return;
+  }
+  let labelKey = 'bot.button.follow';
+  let nextAction = 'f';
+  if (follow) {
+    labelKey = 'bot.button.unfollow';
+    nextAction = 'u';
+  }
+  const label = dependencies.translate(locale, labelKey);
+  const rowsOut = message.reply_markup.inline_keyboard.map((row) => row.map((button) => {
+    if (button.callback_data !== callbackQuery.data) {
+      return button;
+    }
+    const rest = String(button.text).replace(/^[^:]*:\s*/, '');
+    return { text: `${label}: ${rest}`, callback_data: `${nextAction}:${conId}` };
+  }));
+  await quietly(dependencies.telegram.callBot('editMessageReplyMarkup', { chat_id: message.chat.id, message_id: message.message_id, reply_markup: { inline_keyboard: rowsOut } }));
 }
 
 // The real dependencies, imported on demand so tests need none of them.
-async function realDeps() {
-  const [kv, tg, cons, i18n] = await Promise.all([
+async function realDependencies() {
+  const [keyValueStore, telegram, cons, serverTranslations] = await Promise.all([
     import('../_lib/kv.js'),
     import('../_lib/telegram.js'),
     import('../_lib/cons.js'),
     import('../_lib/i18n-server.js'),
   ]);
   return {
-    devices: kv.devices,
-    chats: kv.chats,
-    linkTokens: kv.linkTokens,
-    tg: { sendTelegram: tg.sendTelegram, sendRich: tg.sendRichTelegram, answerCallbackQuery: tg.answerCallbackQuery, callBot: tg.callBot },
+    devices: keyValueStore.devices,
+    chats: keyValueStore.chats,
+    linkTokens: keyValueStore.linkTokens,
+    telegram: {
+      sendTelegram: telegram.sendTelegram,
+      sendRich: telegram.sendRichTelegram,
+      answerCallbackQuery: telegram.answerCallbackQuery,
+      callBot: telegram.callBot,
+    },
     loadCons: cons.loadCons,
-    t: i18n.tServer,
+    translate: serverTranslations.tServer,
     today: () => todayInSingapore(),
-    promoUrl: optionalEnv('FURST_PROMO_URL', DEFAULT_PROMO_URL) || DEFAULT_PROMO_URL,
+    promoUrl: optionalEnv('FURST_PROMO_URL', DEFAULT_PROMO_URL),
   };
 }
 
+// The webhook route: checks Telegram's secret header, then handles the update.
 export default route('telegram/webhook', async (request, response) => {
   if (request.method !== 'POST') {
-    return send(response, 405, { ok: false });
+    send(response, 405, { ok: false });
+    return;
   }
   const secret = optionalEnv('TELEGRAM_WEBHOOK_SECRET');
-  const given = String(request.headers['x-telegram-bot-api-secret-token'] || '');
+  let given = '';
+  if (request.headers['x-telegram-bot-api-secret-token']) {
+    given = String(request.headers['x-telegram-bot-api-secret-token']);
+  }
   if (!secret) {
     console.warn('[furst] telegram webhook: TELEGRAM_WEBHOOK_SECRET is not set; refusing the update');
-    return send(response, 401, { ok: false });
+    send(response, 401, { ok: false });
+    return;
   }
   if (!safeEqual(given, secret)) {
-    console.warn(`[furst] telegram webhook: secret token ${given ? 'does not match' : 'missing'}; check setWebhook's secret_token`);
-    return send(response, 401, { ok: false });
+    let reason = 'missing';
+    if (given) {
+      reason = 'does not match';
+    }
+    console.warn(`[furst] telegram webhook: secret token ${reason}; check setWebhook's secret_token`);
+    send(response, 401, { ok: false });
+    return;
   }
   const update = await readJson(request, response);
   if (!update) {
     return;
   }
   try {
-    await handleUpdate(update, await realDeps());
+    await handleUpdate(update, await realDependencies());
   } catch (error) {
     // Logged, still a 200: a retry of the same update would fail the same way.
-    console.error('[furst] telegram webhook:', error.message);
+    console.error('[furst] telegram webhook failed:', error.message);
   }
   send(response, 200, { ok: true });
 });

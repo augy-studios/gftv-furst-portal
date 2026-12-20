@@ -12,6 +12,7 @@ export function useTestClient(fake) {
   client = fake;
 }
 
+// The shared Supabase client, created on first use.
 export function database() {
   if (!client) {
     client = createClient(requiredEnv('SUPABASE_URL'), requiredEnv('SUPABASE_SERVICE_KEY'), {

@@ -6,6 +6,14 @@
 // snapshot is empty, so everything would look new: that run reports no
 // changes and just fills the snapshot (firstRun).
 
+function listOrEmpty(list) {
+  if (Array.isArray(list)) {
+    return list;
+  }
+  return [];
+}
+
+// A date as YYYY-MM-DD, or null when empty.
 function day(value) {
   if (value === null || value === undefined || value === '') {
     return null;
@@ -13,6 +21,7 @@ function day(value) {
   return String(value).slice(0, 10);
 }
 
+// Text, or null when empty.
 function text(value) {
   if (value === null || value === undefined || value === '') {
     return null;
@@ -20,11 +29,18 @@ function text(value) {
   return String(value);
 }
 
+function yearOrNull(year) {
+  if (year === undefined) {
+    return null;
+  }
+  return year;
+}
+
 // The columns kept in the snapshot, from a DB row (or an earlier snapshot row).
 function stateRow(row) {
   return {
     id: row.id,
-    year: row.year === undefined ? null : row.year,
+    year: yearOrNull(row.year),
     name: row.name,
     region: text(row.region),
     country: text(row.country),
@@ -35,17 +51,22 @@ function stateRow(row) {
   };
 }
 
+// The date fields of a snapshot row, as the site names them.
 function datesOf(state) {
   return { start: state.start_date, end: state.end_date, dateText: state.date_text };
 }
 
+// What the change log keeps of a con that appeared or went away. Only fields
+// the site shows: status and dates.
 function summary(state) {
-  return { status: state.status, region: state.region, ...datesOf(state) };
+  return { status: state.status, ...datesOf(state) };
 }
 
+// Compares the snapshot rows with the current rows and lists the changes, the
+// snapshot rows to write, and whether this is the very first run.
 export function diffCons(snapshotRows, currentRows) {
   const snapshot = new Map();
-  for (const row of snapshotRows || []) {
+  for (const row of listOrEmpty(snapshotRows)) {
     snapshot.set(row.id, stateRow(row));
   }
   const firstRun = snapshot.size === 0;
@@ -53,7 +74,7 @@ export function diffCons(snapshotRows, currentRows) {
   const upserts = [];
   const seen = new Set();
 
-  for (const row of currentRows || []) {
+  for (const row of listOrEmpty(currentRows)) {
     const now = stateRow(row);
     seen.add(now.id);
     const before = snapshot.get(now.id);

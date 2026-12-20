@@ -64,8 +64,15 @@ export function buildCalendar(cons, now = new Date()) {
     if (!con.start) {
       continue;
     }
-    const end = con.end && con.end >= con.start ? con.end : con.start;
-    const description = [`Status: ${con.status || 'Unknown'}`];
+    let end = con.start;
+    if (con.end && con.end >= con.start) {
+      end = con.end;
+    }
+    let statusText = 'Unknown';
+    if (con.status) {
+      statusText = con.status;
+    }
+    const description = [`Status: ${statusText}`];
     if (con.link) {
       description.push(con.link);
     }
@@ -92,18 +99,34 @@ export function buildCalendar(cons, now = new Date()) {
   return `${lines.map(foldLine).join('\r\n')}\r\n`;
 }
 
+// Turns "a, B,c" into ['a', 'b', 'c']: trimmed, lower case, no empty parts.
+function splitList(text) {
+  return text
+    .split(',')
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+// Sort order for calendar rows: earliest start date first (dates are
+// YYYY-MM-DD text, so plain string comparison orders them correctly).
+function compareByStartDate(first, second) {
+  if (first.start_date < second.start_date) {
+    return -1;
+  }
+  if (first.start_date > second.start_date) {
+    return 1;
+  }
+  return 0;
+}
+
+// Handles GET/HEAD: validates the filters, picks the upcoming cons that match
+// and answers with the iCalendar text.
 export default route('calendar', async (request, response) => {
   if (guard(request, response, ['GET', 'HEAD'])) {
     return;
   }
-  const ids = query(request, 'ids')
-    .split(',')
-    .map((part) => part.trim().toLowerCase())
-    .filter(Boolean);
-  const countries = query(request, 'countries')
-    .split(',')
-    .map((part) => part.trim().toLowerCase())
-    .filter(Boolean);
+  const ids = splitList(query(request, 'ids'));
+  const countries = splitList(query(request, 'countries'));
   if (ids.length > MAX_IDS || countries.length > MAX_COUNTRIES || ids.some((id) => !ID_RE.test(id)) || countries.some((code) => !/^[a-z]{2}$/.test(code))) {
     fail(response, 400, 'bad_request');
     return;
@@ -115,7 +138,10 @@ export default route('calendar', async (request, response) => {
     if (!row.start_date) {
       return false;
     }
-    const last = row.end_date || row.start_date;
+    let last = row.start_date;
+    if (row.end_date) {
+      last = row.end_date;
+    }
     if (last < today) {
       return false;
     }
@@ -131,7 +157,7 @@ export default route('calendar', async (request, response) => {
     }
     return true;
   });
-  wanted.sort((a, b) => (a.start_date < b.start_date ? -1 : a.start_date > b.start_date ? 1 : 0));
+  wanted.sort(compareByStartDate);
 
   response.statusCode = 200;
   response.setHeader('Content-Type', 'text/calendar; charset=utf-8');

@@ -38,14 +38,17 @@ const PUSH_HOSTS = [
 ];
 const B64URL_RE = /^[A-Za-z0-9_-]+=*$/;
 
+// True when the text looks like a browser generated device id.
 export function isDeviceId(id) {
   return typeof id === 'string' && DEVICE_ID_RE.test(id);
 }
 
+// True when the text looks like a con id.
 export function isConId(id) {
   return typeof id === 'string' && CON_ID_RE.test(id);
 }
 
+// Returns the locale if it is a supported one, otherwise English.
 export function parseLocale(value) {
   if (typeof value === 'string' && LOCALES.includes(value)) {
     return value;
@@ -63,15 +66,15 @@ function parseBool(raw, name, fallback) {
   return raw;
 }
 
-function parseList(raw, name, { max, test }) {
+function parseList(raw, name, { maximum, test }) {
   if (raw === undefined) {
     return [];
   }
   if (!Array.isArray(raw)) {
     fail(`${name} must be a list`);
   }
-  if (raw.length > max) {
-    fail(`${name} may hold at most ${max}`);
+  if (raw.length > maximum) {
+    fail(`${name} may hold at most ${maximum}`);
   }
   const out = [];
   for (const item of raw) {
@@ -100,14 +103,28 @@ export function parsePrefs(raw) {
   }
   return {
     digest: parseBool(raw.digest, 'digest', DEFAULT_PREFS.digest),
-    digestRegions: parseList(raw.digestRegions, 'digestRegions', { max: MAX_REGIONS, test: COUNTRY_RE }),
-    follows: parseList(raw.follows, 'follows', { max: MAX_FOLLOWS, test: CON_ID_RE }),
+    digestRegions: parseList(raw.digestRegions, 'digestRegions', { maximum: MAX_REGIONS, test: COUNTRY_RE }),
+    follows: parseList(raw.follows, 'follows', { maximum: MAX_FOLLOWS, test: CON_ID_RE }),
     changes: parseBool(raw.changes, 'changes', DEFAULT_PREFS.changes),
     reminders: parseBool(raw.reminders, 'reminders', DEFAULT_PREFS.reminders),
     newCons: parseBool(raw.newCons, 'newCons', DEFAULT_PREFS.newCons),
-    newRegions: parseList(raw.newRegions, 'newRegions', { max: MAX_REGIONS, test: COUNTRY_RE }),
+    newRegions: parseList(raw.newRegions, 'newRegions', { maximum: MAX_REGIONS, test: COUNTRY_RE }),
     digestBilingual: parseBool(raw.digestBilingual, 'digestBilingual', DEFAULT_PREFS.digestBilingual),
   };
+}
+
+// True when the push endpoint host is one of the known push services. Entries
+// starting with a dot match any subdomain; the others must match exactly.
+function isKnownPushHost(host) {
+  for (const allowed of PUSH_HOSTS) {
+    if (allowed.startsWith('.') && host.endsWith(allowed)) {
+      return true;
+    }
+    if (host === allowed) {
+      return true;
+    }
+  }
+  return false;
 }
 
 // A browser PushSubscription as JSON, or null (no push on this device).
@@ -128,11 +145,13 @@ export function parseSubscription(raw) {
     fail('subscription.endpoint must be https');
   }
   const host = url.hostname;
-  const known = PUSH_HOSTS.some((allowed) => (allowed.startsWith('.') ? host.endsWith(allowed) : host === allowed));
-  if (!known) {
+  if (!isKnownPushHost(host)) {
     fail('subscription.endpoint is not a known push service');
   }
-  const keys = raw.keys && typeof raw.keys === 'object' ? raw.keys : {};
+  let keys = {};
+  if (raw.keys && typeof raw.keys === 'object') {
+    keys = raw.keys;
+  }
   const { p256dh, auth } = keys;
   if (typeof p256dh !== 'string' || p256dh.length > 200 || !B64URL_RE.test(p256dh)) {
     fail('bad subscription.keys.p256dh');

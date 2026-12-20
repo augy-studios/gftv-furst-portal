@@ -3,6 +3,7 @@
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 
+// A random URL-safe token; used for link tokens that must be unguessable.
 export function randomToken(bytes = 32) {
   return randomBytes(bytes).toString('base64url');
 }

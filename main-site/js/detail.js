@@ -4,7 +4,7 @@
 //
 // Sheet text (names, notes, region) only ever goes in through textContent.
 
-import { t, getLocale } from '../assets/i18n/i18n.js';
+import { t as translate, getLocale } from '../assets/i18n/i18n.js';
 import { icon, iconNode } from './icons.js';
 import { openModal, closeModal, createElement, copyText, toast } from './ui.js';
 import {
@@ -28,9 +28,18 @@ let followingAddress = false;
 let pushed = false;
 let savedTitle = null;
 
+// Look a con up by id in the loaded data; null when the data is not loaded yet
+// or no con has that id.
 function findCon(id) {
   const data = getData();
-  return data ? data.cons.find((con) => con.id === id) || null : null;
+  if (!data) {
+    return null;
+  }
+  const found = data.cons.find((con) => con.id === id);
+  if (found === undefined) {
+    return null;
+  }
+  return found;
 }
 
 // ---------------------------------------------------------------------------
@@ -42,6 +51,9 @@ function icsEscape(text) {
 }
 
 // Lines over 75 octets are folded with a CRLF and a space, per RFC 5545.
+// Characters are measured in UTF-8 bytes, because the limit counts octets, and
+// whole characters are kept together so a multi-byte letter is never split.
+// Continuation lines start with a space, so they may hold one byte less.
 function icsFold(line) {
   const encoder = new TextEncoder();
   if (encoder.encode(line).length <= 75) {
@@ -50,7 +62,11 @@ function icsFold(line) {
   const parts = [];
   let chunk = '';
   for (const char of line) {
-    if (encoder.encode(chunk + char).length > (parts.length ? 74 : 75)) {
+    let maximumBytes = 75;
+    if (parts.length > 0) {
+      maximumBytes = 74;
+    }
+    if (encoder.encode(chunk + char).length > maximumBytes) {
       parts.push(chunk);
       chunk = char;
     } else {
@@ -61,12 +77,18 @@ function icsFold(line) {
   return parts.join('\r\n ');
 }
 
+// Build the text of an .ics calendar file for one con, or null when the con has
+// no start date. The end date is inclusive on the sheet but exclusive in iCalendar
+// (all-day events end the day after), so one day is added to it.
 export function buildIcs(con) {
   if (!con.start) {
     return null;
   }
-  const compact = (iso) => iso.replace(/-/g, '');
-  const end = con.end && con.end >= con.start ? con.end : con.start;
+  const compact = (isoDate) => isoDate.replace(/-/g, '');
+  let end = con.start;
+  if (con.end && con.end >= con.start) {
+    end = con.end;
+  }
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
   const description = [con.status, con.link].filter(Boolean).join('\n');
   const lines = [
@@ -81,8 +103,16 @@ export function buildIcs(con) {
     `DTEND;VALUE=DATE:${compact(addDays(end, 1))}`,
     `SUMMARY:${icsEscape(con.name)}`,
   ];
-  const country = con.country ? countryName(con.country, 'en') : '';
-  const where = [con.region, country && country !== con.region ? country : ''].filter(Boolean).join(', ');
+  let country = '';
+  if (con.country) {
+    country = countryName(con.country, 'en');
+  }
+  // The country is left out when it only repeats the region text.
+  const placeParts = [con.region];
+  if (country !== con.region) {
+    placeParts.push(country);
+  }
+  const where = placeParts.filter(Boolean).join(', ');
   if (where) {
     lines.push(`LOCATION:${icsEscape(where)}`);
   }
@@ -96,6 +126,8 @@ export function buildIcs(con) {
   return `${lines.map(icsFold).join('\r\n')}\r\n`;
 }
 
+// Save the calendar file by clicking a temporary link. The object URL is freed
+// after a moment, once the browser has started the download.
 function downloadIcs(con) {
   const text = buildIcs(con);
   if (!text) {
@@ -103,7 +135,10 @@ function downloadIcs(con) {
   }
   const blob = new Blob([text], { type: 'text/calendar;charset=utf-8' });
   const url = URL.createObjectURL(blob);
-  const slug = con.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'furcon';
+  let slug = con.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  if (!slug) {
+    slug = 'furcon';
+  }
   const anchor = createElement('a', { href: url, download: `${slug}.ics` });
   document.body.append(anchor);
   anchor.click();
@@ -111,6 +146,8 @@ function downloadIcs(con) {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
+// Share a con's link with the system share sheet when there is one, otherwise
+// copy it to the clipboard. Closing the share sheet is not an error.
 async function shareCon(con) {
   const url = `${location.origin}/con/${encodeURIComponent(con.id)}`;
   if (navigator.share) {
@@ -118,32 +155,35 @@ async function shareCon(con) {
       await navigator.share({ title: con.name, text: `${con.name} | ${SITE_NAME}`, url });
       return;
     } catch (error) {
-      if (error && error.name === 'AbortError') {
+      if (error !== null && error !== undefined && error.name === 'AbortError') {
         return;
       }
     }
   }
   await copyText(url);
-  toast(t('con.link-copied'));
+  toast(translate('con.link-copied'));
 }
 
 // ---------------------------------------------------------------------------
 // Rendering
 // ---------------------------------------------------------------------------
 
+// One label and value pair for the facts list. The content is a list of nodes.
 function fact(labelKey, content) {
   const value = createElement('dd', { class: 'fact-value' });
-  value.append(...[].concat(content));
-  return [createElement('dt', { class: 'fact-label', text: t(labelKey) }), value];
+  value.append(...content);
+  return [createElement('dt', { class: 'fact-label', text: translate(labelKey) }), value];
 }
 
-function actionButton(iconName, text, handler, extra = {}) {
-  const button = createElement('button', { class: 'btn btn-small', type: 'button', ...extra });
+// A small button with an icon and a text, used for the calendar and share actions.
+function actionButton(iconName, text, handler, extraAttributes = {}) {
+  const button = createElement('button', { class: 'btn btn-small', type: 'button', ...extraAttributes });
   button.append(iconNode(iconName), createElement('span', { text }));
   button.addEventListener('click', handler);
   return button;
 }
 
+// The other editions of the same con (same series name, other year), newest first.
 function otherYears(con) {
   const data = getData();
   if (!data) {
@@ -155,9 +195,17 @@ function otherYears(con) {
   }
   return data.cons
     .filter((other) => other.id !== con.id && seriesKey(other.name) === key)
-    .sort((a, b) => b.year - a.year || conSort(a, b));
+    .sort((first, second) => {
+      if (first.year !== second.year) {
+        return second.year - first.year;
+      }
+      return conSort(first, second);
+    });
 }
 
+// Fill the dialog with everything known about one con: badges, facts, the
+// action buttons and links to the other years. Sheet text only goes in through
+// textContent (createElement text), never as html.
 function renderBody(con) {
   const locale = getLocale();
   const today = localToday();
@@ -176,16 +224,22 @@ function renderBody(con) {
 
   const facts = createElement('dl', { class: 'detail-facts' });
   const where = whereText(con, locale);
-  facts.append(...fact('con.where', [flagNode(con.country), createElement('span', { text: where || t('con.unknown') })]));
+  let whereLabel = where;
+  if (!where) {
+    whereLabel = translate('con.unknown');
+  }
+  facts.append(...fact('con.where', [flagNode(con.country), createElement('span', { text: whereLabel })]));
   facts.append(...fact('con.dates', [createElement('span', { text: formatRange(con, locale) })]));
   if (con.online) {
     facts.append(...fact('con.online', [createElement('span', { text: con.online })]));
   }
   if (con.coverage) {
-    const known = ['planned', 'attended', 'published', 'cancelled'].includes(con.coverage);
-    facts.append(...fact('con.coverage', [createElement('span', {
-      text: known ? t(`con.coverage-${con.coverage}`) : con.coverage,
-    })]));
+    // Known coverage values have a translation; anything else is shown as typed.
+    let coverageText = con.coverage;
+    if (['planned', 'attended', 'published', 'cancelled'].includes(con.coverage)) {
+      coverageText = translate(`con.coverage-${con.coverage}`);
+    }
+    facts.append(...fact('con.coverage', [createElement('span', { text: coverageText })]));
   }
   if (con.note) {
     facts.append(...fact('con.note', [createElement('span', { class: 'detail-note', text: con.note })]));
@@ -204,14 +258,20 @@ function renderBody(con) {
     'aria-pressed': String(following),
   });
   const star = createElement('span', { class: 'icon', 'aria-hidden': 'true', 'data-follow-icon': '' });
-  star.innerHTML = icon(following ? 'star-filled' : 'star');
-  follow.append(star, createElement('span', { 'data-follow-text': '', text: t(following ? 'con.following' : 'con.follow') }));
+  let starIconName = 'star';
+  let followTextKey = 'con.follow';
+  if (following) {
+    starIconName = 'star-filled';
+    followTextKey = 'con.following';
+  }
+  star.innerHTML = icon(starIconName);
+  follow.append(star, createElement('span', { 'data-follow-text': '', text: translate(followTextKey) }));
   follow.addEventListener('click', () => followAction(con.id));
   actions.append(follow);
   if (con.start) {
-    actions.append(actionButton('calendar', t('con.add-calendar'), () => downloadIcs(con)));
+    actions.append(actionButton('calendar', translate('con.add-calendar'), () => downloadIcs(con)));
   }
-  actions.append(actionButton('share', t('con.share'), () => shareCon(con)));
+  actions.append(actionButton('share', translate('con.share'), () => shareCon(con)));
 
   body.replaceChildren(top, facts, actions);
 
@@ -222,7 +282,7 @@ function renderBody(con) {
       const row = createElement('li');
       const open = createElement('button', { class: 'year-row', type: 'button' }, [
         createElement('span', { class: 'year-num', text: String(other.year) }),
-        createElement('span', { class: `status status-${statusSlug(other.status)}`, text: t(`status.${statusSlug(other.status)}`) }),
+        createElement('span', { class: `status status-${statusSlug(other.status)}`, text: translate(`status.${statusSlug(other.status)}`) }),
         createElement('span', { class: 'year-dates', text: formatRange(other, locale) }),
       ]);
       open.addEventListener('click', () => openCon(other.id, { push: true, replace: true }));
@@ -230,27 +290,31 @@ function renderBody(con) {
       list.append(row);
     }
     body.append(createElement('section', { class: 'detail-years' }, [
-      createElement('h3', { text: t('con.other-years') }),
+      createElement('h3', { text: translate('con.other-years') }),
       list,
     ]));
   }
   syncFollowButtons(body);
 }
 
+// Shown when the address names a con that is not in the data.
 function renderMissing() {
   const title = document.getElementById('conTitle');
   const body = document.getElementById('conBody');
   if (!title || !body) {
     return;
   }
-  title.textContent = t('con.not-found-title');
-  body.replaceChildren(createElement('p', { class: 'muted', text: t('con.not-found') }));
+  title.textContent = translate('con.not-found-title');
+  body.replaceChildren(createElement('p', { class: 'muted', text: translate('con.not-found') }));
 }
 
 // ---------------------------------------------------------------------------
 // Open, close, address
 // ---------------------------------------------------------------------------
 
+// Runs whenever the dialog has closed, however it was closed. It restores the
+// page title and puts the address back to / without stacking history entries:
+// if this page pushed /con/<id> it steps back, otherwise it replaces the address.
 function afterClose() {
   currentId = null;
   if (savedTitle !== null) {
@@ -315,11 +379,13 @@ export function closeCon({ navigate = true } = {}) {
   closeModal(MODAL_ID);
 }
 
+// True while the detail dialog is visible.
 export function isConOpen() {
   const backdrop = document.getElementById(MODAL_ID);
   return Boolean(backdrop) && !backdrop.classList.contains('hidden');
 }
 
+// The id of the con the dialog was last opened for, or null when closed.
 export function currentConId() {
   return currentId;
 }

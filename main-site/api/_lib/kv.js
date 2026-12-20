@@ -2,11 +2,18 @@
 // one-time link tokens, rate limits, locks and "already sent" markers.
 // Upstash Redis over its REST API with plain fetch (ported from sg-psi).
 //
+// Privacy: the browser's random device id is its private key, so it is never
+// stored. Everything is filed under deviceKey(deviceId), a sha256 hash of it.
+// The hash cannot be turned back into the id, and a route can only reach the
+// record whose id the caller knows. Rate limit counters are filed under a hash
+// of the IP address for the same reason.
+//
 // Connected from the Vercel Marketplace, Upstash sets KV_REST_API_URL and
 // KV_REST_API_TOKEN; set up on Upstash directly, it is UPSTASH_REDIS_REST_URL
 // and UPSTASH_REDIS_REST_TOKEN. Either pair works. Read at call time, not at
 // import, so tests can set them.
 
+import { createHash } from 'node:crypto';
 import { randomToken } from './crypto.js';
 
 const PREFIX = 'gftvfurst';
@@ -14,35 +21,68 @@ const DEVICES = `${PREFIX}:devices`;
 const CHATS = `${PREFIX}:tg:chats`;
 const LINK_TTL_SECONDS = 600;
 const DEFAULT_SENT_SECONDS = 864000;
+const RATE_WINDOW_SECONDS = 60;
+const LINK_TOKEN_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
 
 function endpoint() {
-  return process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '';
+  if (process.env.KV_REST_API_URL) {
+    return process.env.KV_REST_API_URL;
+  }
+  if (process.env.UPSTASH_REDIS_REST_URL) {
+    return process.env.UPSTASH_REDIS_REST_URL;
+  }
+  return '';
 }
 
-function token() {
-  return process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '';
+function accessToken() {
+  if (process.env.KV_REST_API_TOKEN) {
+    return process.env.KV_REST_API_TOKEN;
+  }
+  if (process.env.UPSTASH_REDIS_REST_TOKEN) {
+    return process.env.UPSTASH_REDIS_REST_TOKEN;
+  }
+  return '';
 }
 
-export function kvConfigured() {
-  return Boolean(endpoint() && token());
+// True when the Redis REST address and token are both set.
+export function keyValueStoreConfigured() {
+  return Boolean(endpoint() && accessToken());
 }
 
+// The key a device is stored under: sha256 (hex) of the raw device id. Only
+// this hash ever reaches the store, a link token or a log line.
+export function deviceKey(deviceId) {
+  return createHash('sha256').update(String(deviceId)).digest('hex');
+}
+
+// Runs one Redis command and returns its result. Errors name the command, never
+// the key or value, so nothing private ends up in a log.
 export async function redis(...command) {
   const response = await fetch(endpoint(), {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${accessToken()}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(command.map(String)),
     cache: 'no-store',
   });
   const data = await response.json().catch(() => null);
-  if (!response.ok || (data && data.error)) {
-    const reason = data && data.error ? data.error : response.status;
+  let hasError = false;
+  if (data && data.error) {
+    hasError = true;
+  }
+  if (!response.ok || hasError) {
+    let reason = response.status;
+    if (hasError) {
+      reason = data.error;
+    }
     throw new Error(`redis ${command[0]} failed: ${reason}`);
   }
-  return data ? data.result : null;
+  if (data === null || data === undefined) {
+    return null;
+  }
+  return data.result;
 }
 
-function parse(value) {
+function parseStored(value) {
   if (value === null || value === undefined) {
     return null;
   }
@@ -50,69 +90,80 @@ function parse(value) {
 }
 
 // HGETALL answers with a flat [field, value, field, value, ...].
-function pairs(flat) {
-  const out = [];
-  const list = flat || [];
-  for (let index = 0; index < list.length; index += 2) {
-    out.push([list[index], parse(list[index + 1])]);
+function toPairs(flatList) {
+  const pairs = [];
+  let list = [];
+  if (flatList) {
+    list = flatList;
   }
-  return out;
+  for (let index = 0; index < list.length; index += 2) {
+    pairs.push([list[index], parseStored(list[index + 1])]);
+  }
+  return pairs;
 }
 
-function hashStore(key) {
+// A hash of JSON records. `key` below is the field: the device hash, or the
+// Telegram chat id.
+function hashStore(hashName) {
   return {
-    async has(id) {
-      return (await redis('HEXISTS', key, id)) === 1;
+    async has(key) {
+      return (await redis('HEXISTS', hashName, key)) === 1;
     },
-    async get(id) {
-      return parse(await redis('HGET', key, id));
+    async get(key) {
+      return parseStored(await redis('HGET', hashName, key));
     },
-    async set(id, value) {
-      await redis('HSET', key, id, JSON.stringify(value));
+    async set(key, value) {
+      await redis('HSET', hashName, key, JSON.stringify(value));
     },
-    async delete(id) {
-      await redis('HDEL', key, id);
+    async delete(key) {
+      await redis('HDEL', hashName, key);
     },
     async size() {
-      return Number(await redis('HLEN', key)) || 0;
+      return Number(await redis('HLEN', hashName));
     },
-    // Every entry, as [id, value] pairs.
+    // Every entry as [key, value] pairs. Only the daily notification run
+    // calls this; no route does.
     async all() {
-      return pairs(await redis('HGETALL', key));
+      return toPairs(await redis('HGETALL', hashName));
     },
   };
 }
 
-// Device: { subscription, prefs, locale, telegram, updatedAt } by device id.
+// Device: { subscription, prefs, locale, telegram, updatedAt }, by deviceKey().
 export const devices = hashStore(DEVICES);
 
-// Chat: { prefs, locale, device, kind, name, updatedAt } by Telegram chat id.
-// A chat store has no size/has needs in the contract, but they are harmless.
+// Chat: { prefs, locale, device, kind, updatedAt }, by Telegram chat id.
+// `device` is a deviceKey() or null. No names or usernames are kept.
 export const chats = hashStore(CHATS);
 
-// One-time tokens that tie a Telegram /start to a device on the site.
+// One-time tokens that tie a Telegram /start to a device on the site. The
+// value is the device KEY (the hash), not the raw id.
 export const linkTokens = {
-  async create(deviceId) {
-    const value = randomToken(24);
-    await redis('SET', `${PREFIX}:tg:link:${value}`, deviceId, 'EX', LINK_TTL_SECONDS);
-    return value;
+  async create(deviceHash) {
+    const token = randomToken(24);
+    await redis('SET', `${PREFIX}:tg:link:${token}`, deviceHash, 'EX', LINK_TTL_SECONDS);
+    return token;
   },
-  // Single use: GETDEL reads and removes in one step.
-  async take(value) {
-    if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{16,64}$/.test(value)) {
+  // Single use: GETDEL reads and removes in one step. Returns the device key.
+  async take(token) {
+    if (typeof token !== 'string' || !LINK_TOKEN_PATTERN.test(token)) {
       return null;
     }
-    const deviceId = await redis('GETDEL', `${PREFIX}:tg:link:${value}`);
-    return deviceId || null;
+    const deviceHash = await redis('GETDEL', `${PREFIX}:tg:link:${token}`);
+    if (!deviceHash) {
+      return null;
+    }
+    return deviceHash;
   },
 };
 
-// Requests per IP per minute. True when over the limit.
-export async function rateLimited(ip, limit) {
-  const key = `${PREFIX}:rate:${ip}`;
-  const count = Number(await redis('INCR', key));
+// Requests per IP per minute. True when over the limit. The counter is filed
+// under a hash of the address, so no IP is stored.
+export async function rateLimited(ipAddress, limit) {
+  const counterKey = `${PREFIX}:rate:${deviceKey(ipAddress).slice(0, 32)}`;
+  const count = Number(await redis('INCR', counterKey));
   if (count === 1) {
-    await redis('EXPIRE', key, 60);
+    await redis('EXPIRE', counterKey, RATE_WINDOW_SECONDS);
   }
   return count > limit;
 }
@@ -122,6 +173,7 @@ export async function takeLock(name, seconds) {
   return (await redis('SET', `${PREFIX}:lock:${name}`, '1', 'NX', 'EX', seconds)) === 'OK';
 }
 
+// Frees a named lock early so the next run does not have to wait for it to expire.
 export async function releaseLock(name) {
   await redis('DEL', `${PREFIX}:lock:${name}`);
 }

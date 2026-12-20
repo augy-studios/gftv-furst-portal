@@ -3,28 +3,39 @@
 // i18n-retrofit-spec.md. The modal uses the site's shared dialog behaviour
 // from js/ui.js: focus trap, inert background, scroll lock, Escape and
 // backdrop to close.
-import { t, getLocale, getLocales, setLocale, onChange } from './i18n.js';
+import { translate, getLocale, getLocales, setLocale, onChange } from './i18n.js';
 import { icon, flag } from '../../js/icons.js';
 import { openModal, closeModal } from '../../js/ui.js';
 
 const MODAL_ID = 'langModal';
-let button = null;
+let languageButton = null;
 
-function current() {
-  return getLocales().find((l) => l.code === getLocale()) || getLocales()[0];
+// The registry entry of the language in use (the first one if none matches).
+function currentLanguage() {
+  const allLanguages = getLocales();
+  const match = allLanguages.find((language) => language.code === getLocale());
+  if (match) {
+    return match;
+  }
+  return allLanguages[0];
 }
 
+// Redraws the header button: globe, the language's own name, and its code.
 function renderButton() {
-  if (!button) return;
-  const entry = current();
-  button.innerHTML =
+  if (!languageButton) {
+    return;
+  }
+  const language = currentLanguage();
+  languageButton.innerHTML =
     `${icon('globe')}<span class="lang-name"></span><span class="lang-code"></span>`;
   // The visible name is the language's own name, never translated.
-  button.querySelector('.lang-name').textContent = entry.name;
-  button.querySelector('.lang-code').textContent = entry.code.toUpperCase();
-  button.setAttribute('aria-label', t('a11y.language-switcher', { language: entry.name }));
+  languageButton.querySelector('.lang-name').textContent = language.name;
+  languageButton.querySelector('.lang-code').textContent = language.code.toUpperCase();
+  languageButton.setAttribute('aria-label', translate('a11y.language-switcher', { language: language.name }));
 }
 
+// Builds the language picker dialog (one row per language) and adds it to the
+// page, hidden. Text is set through textContent so names can never become markup.
 function buildModal() {
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop sheet hidden';
@@ -35,89 +46,122 @@ function buildModal() {
       <ul class="lang-list" role="listbox" aria-labelledby="lang-title"></ul>
       <button type="button" class="btn btn-block lang-close" data-i18n="common.close"></button>
     </div>`;
-  backdrop.querySelector('#lang-title').textContent = t('language.modal.title');
-  backdrop.querySelector('.lang-close').textContent = t('common.close');
+  backdrop.querySelector('#lang-title').textContent = translate('language.modal.title');
+  backdrop.querySelector('.lang-close').textContent = translate('common.close');
 
-  const list = backdrop.querySelector('.lang-list');
-  for (const entry of getLocales()) {
-    const li = document.createElement('li');
-    li.className = 'lang-option';
-    li.setAttribute('role', 'option');
-    li.setAttribute('data-locale', entry.code);
-    li.setAttribute('lang', entry.code);
-    li.setAttribute('dir', entry.dir);
-    li.tabIndex = -1;
+  const languageList = backdrop.querySelector('.lang-list');
+  for (const language of getLocales()) {
+    const listItem = document.createElement('li');
+    listItem.className = 'lang-option';
+    listItem.setAttribute('role', 'option');
+    listItem.setAttribute('data-locale', language.code);
+    listItem.setAttribute('lang', language.code);
+    listItem.setAttribute('dir', language.dir);
+    listItem.tabIndex = -1;
     // The flag before the name; the name alone is what is read out and what
     // typing a letter matches.
     const label = document.createElement('span');
     label.className = 'lang-label';
-    const mark = document.createElement('span');
-    mark.className = 'lang-flag';
-    mark.setAttribute('aria-hidden', 'true');
-    mark.innerHTML = flag(entry.flag);
-    const name = document.createElement('span');
-    name.textContent = entry.name;
-    label.append(mark, name);
-    const check = document.createElement('span');
-    check.className = 'lang-check';
-    check.setAttribute('aria-hidden', 'true');
-    check.innerHTML = icon('check');
-    li.append(label, check);
-    list.appendChild(li);
+    const flagMark = document.createElement('span');
+    flagMark.className = 'lang-flag';
+    flagMark.setAttribute('aria-hidden', 'true');
+    flagMark.innerHTML = flag(language.flag);
+    const nameElement = document.createElement('span');
+    nameElement.textContent = language.name;
+    label.append(flagMark, nameElement);
+    const checkMark = document.createElement('span');
+    checkMark.className = 'lang-check';
+    checkMark.setAttribute('aria-hidden', 'true');
+    checkMark.innerHTML = icon('check');
+    listItem.append(label, checkMark);
+    languageList.appendChild(listItem);
   }
 
-  list.addEventListener('click', (e) => {
-    const row = e.target.closest('.lang-option');
-    if (row) choose(row.getAttribute('data-locale'));
+  languageList.addEventListener('click', (event) => {
+    const row = event.target.closest('.lang-option');
+    if (row) {
+      choose(row.getAttribute('data-locale'));
+    }
   });
-  list.addEventListener('keydown', onListKey);
+  languageList.addEventListener('keydown', handleListKey);
   backdrop.querySelector('.lang-close').addEventListener('click', () => closeModal(MODAL_ID));
   document.body.appendChild(backdrop);
   return backdrop;
 }
 
-function rows() {
+// All language rows in the dialog.
+function listRows() {
   return [...document.querySelectorAll(`#${MODAL_ID} .lang-option`)];
 }
 
+// Marks the row of the active language as selected and makes it the one tab stop.
 function syncSelection() {
-  const code = getLocale();
-  for (const row of rows()) {
-    const selected = row.getAttribute('data-locale') === code;
-    row.setAttribute('aria-selected', String(selected));
-    row.tabIndex = selected ? 0 : -1;
+  const activeCode = getLocale();
+  for (const row of listRows()) {
+    const isSelected = row.getAttribute('data-locale') === activeCode;
+    row.setAttribute('aria-selected', String(isSelected));
+    if (isSelected) {
+      row.tabIndex = 0;
+    } else {
+      row.tabIndex = -1;
+    }
   }
 }
 
+// Moves keyboard focus to a row, wrapping around at both ends.
 function focusRow(index) {
-  const all = rows();
-  if (all.length === 0) return;
-  const i = (index + all.length) % all.length;
-  all.forEach((row, n) => { row.tabIndex = n === i ? 0 : -1; });
-  all[i].focus();
+  const allRows = listRows();
+  if (allRows.length === 0) {
+    return;
+  }
+  const wrappedIndex = (index + allRows.length) % allRows.length;
+  allRows.forEach((row, rowIndex) => {
+    if (rowIndex === wrappedIndex) {
+      row.tabIndex = 0;
+    } else {
+      row.tabIndex = -1;
+    }
+  });
+  allRows[wrappedIndex].focus();
 }
 
-function onListKey(e) {
-  const all = rows();
-  const index = all.indexOf(document.activeElement);
-  switch (e.key) {
-    case 'ArrowDown': e.preventDefault(); focusRow(index + 1); break;
-    case 'ArrowUp': e.preventDefault(); focusRow(index - 1); break;
-    case 'Home': e.preventDefault(); focusRow(0); break;
-    case 'End': e.preventDefault(); focusRow(all.length - 1); break;
+// Keyboard support for the list: arrows, Home, End, Enter or Space to pick,
+// and typing a letter to jump to the next language starting with it.
+function handleListKey(event) {
+  const allRows = listRows();
+  const focusedIndex = allRows.indexOf(document.activeElement);
+  switch (event.key) {
+    case 'ArrowDown':
+      event.preventDefault();
+      focusRow(focusedIndex + 1);
+      break;
+    case 'ArrowUp':
+      event.preventDefault();
+      focusRow(focusedIndex - 1);
+      break;
+    case 'Home':
+      event.preventDefault();
+      focusRow(0);
+      break;
+    case 'End':
+      event.preventDefault();
+      focusRow(allRows.length - 1);
+      break;
     case 'Enter':
     case ' ':
-      e.preventDefault();
-      if (index >= 0) choose(all[index].getAttribute('data-locale'));
+      event.preventDefault();
+      if (focusedIndex >= 0) {
+        choose(allRows[focusedIndex].getAttribute('data-locale'));
+      }
       break;
     default:
-      // Typing a letter jumps to the next row starting with it.
-      if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        const letter = e.key.toLocaleLowerCase();
-        for (let step = 1; step <= all.length; step += 1) {
-          const n = (index + step) % all.length;
-          if (all[n].textContent.trim().toLocaleLowerCase().startsWith(letter)) {
-            focusRow(n);
+      if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const typedLetter = event.key.toLocaleLowerCase();
+        for (let step = 1; step <= allRows.length; step += 1) {
+          const candidateIndex = (focusedIndex + step) % allRows.length;
+          const candidateName = allRows[candidateIndex].textContent.trim().toLocaleLowerCase();
+          if (candidateName.startsWith(typedLetter)) {
+            focusRow(candidateIndex);
             break;
           }
         }
@@ -125,34 +169,46 @@ function onListKey(e) {
   }
 }
 
+// Switches to the chosen language and closes the dialog.
 function choose(code) {
   // Selecting the active row just closes.
-  if (code !== getLocale()) setLocale(code);
+  if (code !== getLocale()) {
+    setLocale(code);
+  }
   closeModal(MODAL_ID);
 }
 
-function open() {
+// Opens the picker with focus on the language in use.
+function openPicker() {
   syncSelection();
-  const selected = rows().find((r) => r.getAttribute('aria-selected') === 'true');
+  const selectedRow = listRows().find((row) => row.getAttribute('aria-selected') === 'true');
   openModal(MODAL_ID, {
-    initialFocus: selected,
-    onClose: () => button && button.setAttribute('aria-expanded', 'false'),
+    initialFocus: selectedRow,
+    onClose: () => {
+      if (languageButton) {
+        languageButton.setAttribute('aria-expanded', 'false');
+      }
+    },
   });
-  button.setAttribute('aria-expanded', 'true');
+  languageButton.setAttribute('aria-expanded', 'true');
 }
 
+// Puts the language button into the given slot element and builds the dialog.
+// Does nothing when the page has no slot.
 export function mountSwitcher(slot) {
-  if (!slot) return;
-  button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'lang-btn';
-  button.setAttribute('aria-haspopup', 'dialog');
-  button.setAttribute('aria-expanded', 'false');
-  button.setAttribute('aria-controls', MODAL_ID);
-  slot.replaceChildren(button);
+  if (!slot) {
+    return;
+  }
+  languageButton = document.createElement('button');
+  languageButton.type = 'button';
+  languageButton.className = 'lang-btn';
+  languageButton.setAttribute('aria-haspopup', 'dialog');
+  languageButton.setAttribute('aria-expanded', 'false');
+  languageButton.setAttribute('aria-controls', MODAL_ID);
+  slot.replaceChildren(languageButton);
   renderButton();
   buildModal();
-  button.addEventListener('click', open);
+  languageButton.addEventListener('click', openPicker);
   onChange(() => {
     renderButton();
     syncSelection();

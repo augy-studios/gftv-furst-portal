@@ -61,6 +61,8 @@ const BRANDS = {
   'linktree': 'm13.73635 5.85251 4.00467-4.11665 2.3248 2.3808-4.20064 4.00466h5.9085v3.30473h-5.9365l4.22865 4.10766-2.3248 2.3338L12.0005 12.099l-5.74052 5.76852-2.3248-2.3248 4.22864-4.10766h-5.9375V8.12132h5.9085L3.93417 4.11666l2.3248-2.3808 4.00468 4.11665V0h3.4727zm-3.4727 10.30614h3.4727V24h-3.4727z',
 };
 
+// The SVG markup for a named icon, or an empty string for an unknown name.
+// Brand logos are filled; interface icons are outlines.
 export function icon(name) {
   const svg = 'viewBox="0 0 24 24" aria-hidden="true" focusable="false"';
   if (BRANDS[name]) {
@@ -102,7 +104,10 @@ export function hydrateIcons(root = document) {
 // restricted to two letters (or the gb-eng style subdivisions) so nothing but
 // a flag file name ever reaches the src.
 export function flag(code) {
-  const value = String(code || '').toLowerCase();
+  let value = '';
+  if (code) {
+    value = String(code).toLowerCase();
+  }
   if (!/^[a-z]{2}(-[a-z]{3})?$/.test(value)) {
     return `<span class="icon">${icon('globe')}</span>`;
   }
@@ -125,10 +130,16 @@ const PLATFORM_HOSTS = [
   ['linktree', /(^|\.)(linktr\.ee|onelink\.globalfurry\.tv)$/],
 ];
 
+// Works out the platform of a con link from its host name (see the list above).
+// Anything that is not a valid http(s) URL is "other".
 export function linkPlatform(url) {
   let host = '';
   try {
-    const parsed = new URL(String(url || ''));
+    let urlText = '';
+    if (url) {
+      urlText = String(url);
+    }
+    const parsed = new URL(urlText);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return { id: 'other', labelKey: 'platform.other' };
     }

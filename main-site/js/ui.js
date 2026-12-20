@@ -1,4 +1,6 @@
-// Shared UI helpers: dialogs, the toast, busy buttons, formatting.
+// Shared UI helpers: dialogs, the toast, busy buttons, formatting, escaping,
+// and a small element builder. Everything the pages share lives here so no
+// page re-implements focus trapping or error sentences.
 
 import { t as translate, getLocale } from '../assets/i18n/i18n.js';
 
@@ -13,6 +15,7 @@ import { t as translate, getLocale } from '../assets/i18n/i18n.js';
 
 const open = [];
 
+// Every control inside root that a keyboard user can reach and that is visible.
 function focusable(root) {
   return [...root.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
     .filter((element) => {
@@ -23,6 +26,8 @@ function focusable(root) {
     });
 }
 
+// Makes the page behind a dialog inert (not clickable, not focusable, hidden
+// from screen readers) and locks scrolling, or undoes all of that.
 function setBackgroundInert(inert) {
   for (const child of document.body.children) {
     if (child.classList.contains('modal-backdrop') || child.id === 'toast') {
@@ -41,6 +46,8 @@ function setBackgroundInert(inert) {
   }
 }
 
+// Opens the dialog with this id: stacks it above any open dialog, makes the
+// page behind inert, and moves focus inside. onClose runs when it closes.
 export function openModal(id, { initialFocus = null, onClose = null } = {}) {
   const backdrop = document.getElementById(id);
   if (!backdrop || !backdrop.classList.contains('hidden')) {
@@ -66,6 +73,8 @@ export function openModal(id, { initialFocus = null, onClose = null } = {}) {
   }
 }
 
+// Closes the dialog with this id, then returns focus to what had it before
+// and re-enables the dialog below it, if any.
 export function closeModal(id) {
   const index = open.findIndex((entry) => entry.id === id);
   if (index < 0) {
@@ -137,6 +146,7 @@ export function wireModals() {
 
 let toastTimer = null;
 
+// Shows a short message at the bottom of the page for a couple of seconds.
 export function toast(message, milliseconds = 2200) {
   let toastElement = document.getElementById('toast');
   if (!toastElement) {
@@ -159,6 +169,7 @@ export function toast(message, milliseconds = 2200) {
 // it; the label stays for screen readers through aria-busy and the text.
 // ---------------------------------------------------------------------------
 
+// Marks a button busy (disabled, with a delayed spinner) or idle again.
 export function setBusy(button, busy) {
   if (!button) {
     return;
@@ -243,6 +254,7 @@ export function errorText(error) {
 // Formatting and escaping
 // ---------------------------------------------------------------------------
 
+// A number in the reader's locale, for example 1,234. Bad input reads as 0.
 export function formatNumber(value) {
   let number = Number(value);
   if (!number) {
@@ -251,6 +263,7 @@ export function formatNumber(value) {
   return new Intl.NumberFormat(getLocale()).format(number);
 }
 
+// A date and time in the reader's locale, or an empty string for no value.
 export function formatDate(value) {
   if (!value) {
     return '';
@@ -258,6 +271,7 @@ export function formatDate(value) {
   return new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 }
 
+// Escapes text so it can be placed inside HTML markup safely.
 export function escapeHtml(text) {
   return String(text)
     .replace(/&/g, '&amp;')
@@ -304,6 +318,7 @@ export function createElement(tag, properties = {}, children = []) {
   return node;
 }
 
+// Copies text to the clipboard and tells the person whether it worked.
 export async function copyText(text) {
   try {
     await navigator.clipboard.writeText(text);

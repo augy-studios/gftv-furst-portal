@@ -20,7 +20,7 @@ import sys
 from PIL import Image, ImageDraw
 
 SIZE = 1024
-SS = 4                                  # supersampling, for smooth edges
+SUPERSAMPLING = 4                       # draw at 4x size, then shrink, for smooth edges
 SAFE_RADIUS = 0.40 * SIZE - 8
 BACKGROUND = (254, 220, 0)              # #fedc00
 CARD = '#ffffff'
@@ -29,66 +29,137 @@ BLUE_LIGHT = '#e1f3fc'
 RED = '#fd0000'                         # the G of the wordmark
 RED_DARK = '#c40000'
 GREEN = '#17ad1b'                       # the T of the wordmark
-WORDMARK_TOP, WORDMARK_BOTTOM = 690, 852
+WORDMARK_TOP = 690
+WORDMARK_BOTTOM = 852
 
 
-def s(value):
-    return round(value * SS)
+def scaled(value):
+    """Convert a coordinate on the 1024 grid to the supersampled canvas."""
+    return round(value * SUPERSAMPLING)
+
+
+def circle_box(center_x, center_y, radius):
+    """The bounding box of a circle, in supersampled pixels."""
+    return (
+        scaled(center_x - radius),
+        scaled(center_y - radius),
+        scaled(center_x + radius),
+        scaled(center_y + radius),
+    )
+
+
+def draw_teardrop(pen, center_x, center_y, radius, tip_y, fill):
+    """Draw a map pin shape: a circle with a point below it.
+
+    The point is joined to the circle along the two tangent lines from the tip,
+    which is why there is a little trigonometry here.
+    """
+    pen.ellipse(circle_box(center_x, center_y, radius), fill=fill)
+    distance_to_tip = tip_y - center_y
+    angle = math.asin(radius / distance_to_tip)
+    tangent_offset_x = radius * math.cos(angle)
+    tangent_y = center_y + radius * math.sin(angle)
+    pen.polygon(
+        [
+            (scaled(center_x - tangent_offset_x), scaled(tangent_y)),
+            (scaled(center_x + tangent_offset_x), scaled(tangent_y)),
+            (scaled(center_x), scaled(tip_y)),
+        ],
+        fill=fill,
+    )
+
+
+def draw_globe(canvas, pen):
+    """Draw the globe: a pale disc, blue rim, two parallels, the equator and
+    three meridians, with the lines clipped to the disc."""
+    globe_x, globe_y, globe_radius = 486, 430, 196
+    clip_mask = Image.new('L', canvas.size, 0)
+    ImageDraw.Draw(clip_mask).ellipse(circle_box(globe_x, globe_y, globe_radius), fill=255)
+    lines = Image.new('RGBA', canvas.size, (0, 0, 0, 0))
+    line_pen = ImageDraw.Draw(lines)
+    line_pen.ellipse(circle_box(globe_x, globe_y, globe_radius), fill=BLUE_LIGHT)
+    line_width = scaled(14)
+    left = scaled(globe_x - globe_radius)
+    right = scaled(globe_x + globe_radius)
+    for offset_y in (-105, 0, 105):
+        line_y = scaled(globe_y + offset_y)
+        line_pen.line((left, line_y, right, line_y), fill=BLUE, width=line_width)
+    line_pen.line(
+        (scaled(globe_x), scaled(globe_y - globe_radius), scaled(globe_x), scaled(globe_y + globe_radius)),
+        fill=BLUE,
+        width=line_width,
+    )
+    for radius_x in (98, 170):
+        line_pen.ellipse(
+            (
+                scaled(globe_x - radius_x),
+                scaled(globe_y - globe_radius),
+                scaled(globe_x + radius_x),
+                scaled(globe_y + globe_radius),
+            ),
+            outline=BLUE,
+            width=line_width,
+        )
+    canvas.paste(lines, (0, 0), clip_mask)
+    # The rim goes on last so it covers the ends of the lines.
+    pen.ellipse(circle_box(globe_x, globe_y, globe_radius), outline=BLUE, width=scaled(24))
+
+
+def draw_pin(pen):
+    """Draw the red map pin, with a white halo behind it and a paw in its head."""
+    pin_x, pin_y, pin_radius, pin_tip_y = 612, 282, 92, 470
+    draw_teardrop(pen, pin_x, pin_y, pin_radius + 16, pin_tip_y + 22, CARD)
+    draw_teardrop(pen, pin_x, pin_y, pin_radius, pin_tip_y, RED)
+    # Paw: the main pad, then four toes (offset x, offset y, radius).
+    pen.ellipse(
+        (scaled(pin_x - 40), scaled(pin_y - 2), scaled(pin_x + 40), scaled(pin_y + 54)),
+        fill=CARD,
+    )
+    for offset_x, offset_y, toe_radius in ((-50, -26, 17), (-19, -52, 18), (19, -52, 18), (50, -26, 17)):
+        pen.ellipse(
+            (
+                scaled(pin_x + offset_x - toe_radius),
+                scaled(pin_y + offset_y - toe_radius * 1.2),
+                scaled(pin_x + offset_x + toe_radius),
+                scaled(pin_y + offset_y + toe_radius * 1.2),
+            ),
+            fill=CARD,
+        )
+
+
+def draw_status_badge(pen):
+    """Draw the green disc with a white tick, over the globe's lower left."""
+    badge_x, badge_y, badge_radius = 330, 566, 76
+    pen.ellipse(circle_box(badge_x, badge_y, badge_radius + 16), fill=CARD)
+    pen.ellipse(circle_box(badge_x, badge_y, badge_radius), fill=GREEN)
+    tick_points = [
+        (scaled(badge_x - 36), scaled(badge_y + 2)),
+        (scaled(badge_x - 10), scaled(badge_y + 30)),
+        (scaled(badge_x + 38), scaled(badge_y - 28)),
+    ]
+    pen.line(tick_points, fill=CARD, width=scaled(22), joint='curve')
+    # Round caps on both ends of the tick.
+    for cap_x, cap_y in ((badge_x - 36, badge_y + 2), (badge_x + 38, badge_y - 28)):
+        pen.ellipse(circle_box(cap_x, cap_y, 11), fill=CARD)
 
 
 def draw_glyph():
-    big = Image.new('RGBA', (SIZE * SS, SIZE * SS), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(big)
-
-    # The globe: a pale disc, blue rim, two parallels, the equator, and three
-    # meridians, all clipped to the disc.
-    gx, gy, gr = 486, 430, 196
-    globe = Image.new('L', big.size, 0)
-    ImageDraw.Draw(globe).ellipse((s(gx - gr), s(gy - gr), s(gx + gr), s(gy + gr)), fill=255)
-    lines = Image.new('RGBA', big.size, (0, 0, 0, 0))
-    ld = ImageDraw.Draw(lines)
-    ld.ellipse((s(gx - gr), s(gy - gr), s(gx + gr), s(gy + gr)), fill=BLUE_LIGHT)
-    w = s(14)
-    ld.line((s(gx - gr), s(gy), s(gx + gr), s(gy)), fill=BLUE, width=w)
-    for dy in (-105, 105):
-        ld.line((s(gx - gr), s(gy + dy), s(gx + gr), s(gy + dy)), fill=BLUE, width=w)
-    ld.line((s(gx), s(gy - gr), s(gx), s(gy + gr)), fill=BLUE, width=w)
-    for rx in (98, 170):
-        ld.ellipse((s(gx - rx), s(gy - gr), s(gx + rx), s(gy + gr)), outline=BLUE, width=w)
-    big.paste(lines, (0, 0), globe)
-    # White halo then the rim, like OneLink's card outline.
-    draw.ellipse((s(gx - gr), s(gy - gr), s(gx + gr), s(gy + gr)), outline=BLUE, width=s(24))
-
-    # The map pin: a white halo, the red teardrop, and a white paw in its head.
-    px, py, pr, tip = 612, 282, 92, 470
-    def teardrop(d, cx, cy, r, tip_y, fill):
-        d.ellipse((s(cx - r), s(cy - r), s(cx + r), s(cy + r)), fill=fill)
-        # Tangent points from the tip to the circle.
-        dist = tip_y - cy
-        angle = math.asin(r / dist)
-        tx = r * math.cos(angle)
-        ty = cy + r * math.sin(angle)
-        d.polygon([(s(cx - tx), s(ty)), (s(cx + tx), s(ty)), (s(cx), s(tip_y))], fill=fill)
-    teardrop(draw, px, py, pr + 16, tip + 22, CARD)
-    teardrop(draw, px, py, pr, tip, RED)
-    # Paw: the main pad and four toes.
-    draw.ellipse((s(px - 40), s(py - 2), s(px + 40), s(py + 54)), fill=CARD)
-    for tx, ty, rr in ((-50, -26, 17), (-19, -52, 18), (19, -52, 18), (50, -26, 17)):
-        draw.ellipse((s(px + tx - rr), s(py + ty - rr * 1.2), s(px + tx + rr), s(py + ty + rr * 1.2)), fill=CARD)
-
-    # The status badge: a green disc with a white tick, over the globe's lower left.
-    bx, by, br = 330, 566, 76
-    draw.ellipse((s(bx - br - 16), s(by - br - 16), s(bx + br + 16), s(by + br + 16)), fill=CARD)
-    draw.ellipse((s(bx - br), s(by - br), s(bx + br), s(by + br)), fill=GREEN)
-    draw.line([(s(bx - 36), s(by + 2)), (s(bx - 10), s(by + 30)), (s(bx + 38), s(by - 28))],
-              fill=CARD, width=s(22), joint='curve')
-    for cx, cy in ((bx - 36, by + 2), (bx + 38, by - 28)):
-        draw.ellipse((s(cx - 11), s(cy - 11), s(cx + 11), s(cy + 11)), fill=CARD)
-
-    return big.resize((SIZE, SIZE), Image.LANCZOS)
+    """Draw the globe, pin and badge on a transparent canvas and return it at
+    the final size."""
+    canvas = Image.new('RGBA', (SIZE * SUPERSAMPLING, SIZE * SUPERSAMPLING), (0, 0, 0, 0))
+    pen = ImageDraw.Draw(canvas)
+    draw_globe(canvas, pen)
+    draw_pin(pen)
+    draw_status_badge(pen)
+    return canvas.resize((SIZE, SIZE), Image.LANCZOS)
 
 
 def render(output_directory, wordmark_source):
+    """Build every icon file into output_directory.
+
+    The wordmark band is copied from the sister icon, the glyph is checked to
+    stay inside the maskable safe circle, then each size is saved.
+    """
     icon = Image.new('RGBA', (SIZE, SIZE), BACKGROUND + (255,))
     glyph = draw_glyph()
     icon.alpha_composite(glyph)
@@ -111,7 +182,9 @@ def render(output_directory, wordmark_source):
     icon.save(f'{output_directory}/GFC-main.png', optimize=True)
     for size in (512, 192, 180):
         icon.resize((size, size), Image.LANCZOS).save(f'{output_directory}/GFC-{size}.png', optimize=True)
-    icon.resize((256, 256), Image.LANCZOS).save(f'{output_directory}/favicon.ico', sizes=[(16, 16), (32, 32), (48, 48), (64, 64)])
+    icon.resize((256, 256), Image.LANCZOS).save(
+        f'{output_directory}/favicon.ico', sizes=[(16, 16), (32, 32), (48, 48), (64, 64)]
+    )
     # Windows tiles (browserconfig.xml).
     icon.resize((310, 310), Image.LANCZOS).save(f'{output_directory}/tile.png', optimize=True)
     wide = Image.new('RGB', (620, 300), BACKGROUND)
@@ -120,6 +193,10 @@ def render(output_directory, wordmark_source):
 
 
 if __name__ == '__main__':
-    out = sys.argv[1] if len(sys.argv) > 1 else 'main-site'
-    src = sys.argv[2] if len(sys.argv) > 2 else '../gftv-linktree/main-site/OLG-main.png'
-    render(out, src)
+    output_directory = 'main-site'
+    if len(sys.argv) > 1:
+        output_directory = sys.argv[1]
+    wordmark_source = '../gftv-linktree/main-site/OLG-main.png'
+    if len(sys.argv) > 2:
+        wordmark_source = sys.argv[2]
+    render(output_directory, wordmark_source)

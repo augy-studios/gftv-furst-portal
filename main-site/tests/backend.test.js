@@ -7,19 +7,22 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 
 import { parsePrefs, parseSubscription, parseLocale, isDeviceId, ValidationError, DEFAULT_PREFS } from '../api/_lib/prefs.js';
-import { toPublicCon, weekLists, statusSlug, isUrl, loadRecentChanges, syncEntryToCon } from '../api/_lib/cons.js';
+import { toPublicCon, weekLists, statusSlug, isUrl, loadRecentChanges, syncEntryToCon, CON_COLUMNS, CHANGE_COLUMNS } from '../api/_lib/cons.js';
 import { todayInSingapore, shiftDays, sgWeekday, overlaps } from '../api/_lib/dates.js';
 import { buildCalendar, escapeText, foldLine } from '../api/calendar.js';
-import { devices, linkTokens, rateLimited, markSent, takeLock, kvConfigured } from '../api/_lib/kv.js';
+import { devices, chats, linkTokens, rateLimited, markSent, takeLock, keyValueStoreConfigured, deviceKey } from '../api/_lib/kv.js';
 import { useTestClient } from '../api/_lib/supabase.js';
 import { safeEqual, randomToken } from '../api/_lib/crypto.js';
 import { readSyncWeek } from '../api/furcons.js';
 import furconsRoute from '../api/furcons.js';
+import configRoute from '../api/config.js';
+import deviceRoute from '../api/devices/[id].js';
+import telegramLinkRoute from '../api/telegram/link.js';
 import { siteUrl } from '../api/_lib/env.js';
 
 const FIXTURE = '/tmp/claude-0/s/229757975027/scratchpad/fixture/furcons-rows.json';
 
-const ROW = (over = {}) => ({
+const ROW = (overrides = {}) => ({
   id: '2026-abcdefghij',
   year: 2026,
   name: 'Test Con',
@@ -33,7 +36,7 @@ const ROW = (over = {}) => ({
   coverage: null,
   info: 'https://example.com/con',
   gone_at: null,
-  ...over,
+  ...overrides,
 });
 
 // ---------- prefs ----------
@@ -56,11 +59,11 @@ test('parsePrefs: rejects bad input', () => {
   assert.throws(() => parsePrefs({ follows: ['nope'] }), ValidationError);
   assert.throws(() => parsePrefs({ digestRegions: ['sgp'] }), ValidationError);
   assert.throws(() => parsePrefs({ follows: [1] }), ValidationError);
-  assert.throws(() => parsePrefs({ digestRegions: Array(61).fill('sg').map((c, i) => `a${String.fromCharCode(97 + (i % 26))}`).concat(['zz']) }), ValidationError);
+  assert.throws(() => parsePrefs({ digestRegions: Array.from({ length: 61 }, (_, index) => `a${String.fromCharCode(97 + (index % 26))}`).concat(['zz']) }), ValidationError);
 });
 
 test('parsePrefs: follow limit is 200', () => {
-  const ids = Array.from({ length: 201 }, (_, i) => `2026-${String(i).padStart(10, 'a')}`.replace(/[^a-z0-9-]/g, 'a'));
+  const ids = Array.from({ length: 201 }, (_, index) => `2026-${String(index).padStart(10, 'a')}`.replace(/[^a-z0-9-]/g, 'a'));
   assert.throws(() => parsePrefs({ follows: ids }), ValidationError);
 });
 
@@ -118,8 +121,8 @@ test('weekLists: ongoing and upcoming windows', () => {
     ROW({ id: 'g', name: 'No date', start_date: null, end_date: null }),
   ];
   const week = weekLists(rows, today);
-  assert.deepEqual(week.ongoing.map((c) => c.id), ['a', 'b']);
-  assert.deepEqual(week.upcoming.map((c) => c.id), ['c', 'd']);
+  assert.deepEqual(week.ongoing.map((con) => con.id), ['a', 'b']);
+  assert.deepEqual(week.upcoming.map((con) => con.id), ['c', 'd']);
 });
 
 test('syncEntryToCon', () => {
@@ -141,7 +144,7 @@ test('readSyncWeek: freshness rules', () => {
 });
 
 test('weekLists on the real fixture does not throw', { skip: !existsSync(FIXTURE) }, () => {
-  const rows = JSON.parse(readFileSync(FIXTURE, 'utf8')).filter((r) => !r.gone_at);
+  const rows = JSON.parse(readFileSync(FIXTURE, 'utf8')).filter((row) => !row.gone_at);
   const week = weekLists(rows, '2026-06-15');
   assert.ok(Array.isArray(week.ongoing) && Array.isArray(week.upcoming));
 });
@@ -179,7 +182,13 @@ test('calendar: escaping and folding', () => {
   for (const line of folded.split('\r\n')) {
     assert.ok(Buffer.byteLength(line, 'utf8') <= 75, `line too long: ${Buffer.byteLength(line)}`);
   }
-  assert.equal(folded.split('\r\n').map((l, i) => (i === 0 ? l : l.slice(1))).join(''), long);
+  const unfolded = folded.split('\r\n').map((line, index) => {
+    if (index === 0) {
+      return line;
+    }
+    return line.slice(1);
+  });
+  assert.equal(unfolded.join(''), long);
 });
 
 test('calendar: all-day events with exclusive DTEND', () => {
@@ -206,66 +215,85 @@ test('calendar: one day con and missing start', () => {
 
 // ---------- kv with a fake fetch ----------
 
+// An in-memory stand-in for Upstash's REST endpoint. `calls` records every
+// command, so tests can check what was (and was not) sent.
 function fakeRedis() {
   const store = new Map();
   const hashes = new Map();
   const calls = [];
+
+  function hashFor(key) {
+    if (!hashes.has(key)) {
+      hashes.set(key, new Map());
+    }
+    return hashes.get(key);
+  }
+
+  function run(name, key, rest) {
+    switch (name.toUpperCase()) {
+      case 'HSET':
+        hashFor(key).set(rest[0], rest[1]);
+        return 1;
+      case 'HGET':
+        if (hashFor(key).has(rest[0])) {
+          return hashFor(key).get(rest[0]);
+        }
+        return null;
+      case 'HEXISTS':
+        if (hashFor(key).has(rest[0])) {
+          return 1;
+        }
+        return 0;
+      case 'HDEL':
+        hashFor(key).delete(rest[0]);
+        return 1;
+      case 'HLEN':
+        return hashFor(key).size;
+      case 'HGETALL':
+        return [...hashFor(key)].flat();
+      case 'SET':
+        if (rest.includes('NX') && store.has(key)) {
+          return null;
+        }
+        store.set(key, rest[0]);
+        return 'OK';
+      case 'GETDEL': {
+        let value = null;
+        if (store.has(key)) {
+          value = store.get(key);
+        }
+        store.delete(key);
+        return value;
+      }
+      case 'INCR': {
+        let current = 0;
+        if (store.has(key)) {
+          current = Number(store.get(key));
+        }
+        store.set(key, String(current + 1));
+        return current + 1;
+      }
+      case 'DEL':
+        store.delete(key);
+        return 1;
+      case 'EXPIRE':
+        return 1;
+      default:
+        throw new Error('unknown command');
+    }
+  }
+
   const handler = async (url, init) => {
     const command = JSON.parse(init.body);
     calls.push(command);
     const [name, key, ...rest] = command;
-    let result = null;
-    switch (name.toUpperCase()) {
-      case 'HSET':
-        if (!hashes.has(key)) hashes.set(key, new Map());
-        hashes.get(key).set(rest[0], rest[1]);
-        result = 1;
-        break;
-      case 'HGET':
-        result = hashes.has(key) && hashes.get(key).has(rest[0]) ? hashes.get(key).get(rest[0]) : null;
-        break;
-      case 'HEXISTS':
-        result = hashes.has(key) && hashes.get(key).has(rest[0]) ? 1 : 0;
-        break;
-      case 'HDEL':
-        if (hashes.has(key)) hashes.get(key).delete(rest[0]);
-        result = 1;
-        break;
-      case 'HLEN':
-        result = hashes.has(key) ? hashes.get(key).size : 0;
-        break;
-      case 'HGETALL':
-        result = hashes.has(key) ? [...hashes.get(key)].flat() : [];
-        break;
-      case 'SET': {
-        const nx = rest.includes('NX');
-        if (nx && store.has(key)) {
-          result = null;
-        } else {
-          store.set(key, rest[0]);
-          result = 'OK';
-        }
-        break;
-      }
-      case 'GETDEL':
-        result = store.has(key) ? store.get(key) : null;
-        store.delete(key);
-        break;
-      case 'INCR':
-        store.set(key, String(Number(store.get(key) || 0) + 1));
-        result = Number(store.get(key));
-        break;
-      case 'EXPIRE':
-      case 'DEL':
-        store.delete(name.toUpperCase() === 'DEL' ? key : '\0');
-        result = 1;
-        break;
-      default:
-        return new Response(JSON.stringify({ error: 'unknown command' }), { status: 400 });
+    try {
+      return new Response(JSON.stringify({ result: run(name, key, rest) }), { status: 200 });
+    } catch (error) {
+      return new Response(JSON.stringify({ error: error.message }), { status: 400 });
     }
-    return new Response(JSON.stringify({ result }), { status: 200 });
   };
-  return { handler, calls };
+  return { handler, calls, hashes, store };
 }
 
 test('kv: devices, link tokens, rate limit, sent markers, lock', async () => {
@@ -275,7 +303,7 @@ test('kv: devices, link tokens, rate limit, sent markers, lock', async () => {
   process.env.KV_REST_API_URL = 'https://kv.example.com';
   process.env.KV_REST_API_TOKEN = 't';
   try {
-    assert.ok(kvConfigured());
+    assert.ok(keyValueStoreConfigured());
     assert.equal(await devices.get('12345678'), null);
     await devices.set('12345678', { prefs: DEFAULT_PREFS, telegram: null });
     assert.equal((await devices.get('12345678')).telegram, null);
@@ -290,10 +318,12 @@ test('kv: devices, link tokens, rate limit, sent markers, lock', async () => {
     assert.equal(await linkTokens.take(token), '12345678');
     assert.equal(await linkTokens.take(token), null, 'single use');
     assert.equal(await linkTokens.take('bad token!'), null);
-    const setCall = fake.calls.find((c) => c[0] === 'SET' && c[1].startsWith('gftvfurst:tg:link:'));
+    const setCall = fake.calls.find((command) => command[0] === 'SET' && command[1].startsWith('gftvfurst:tg:link:'));
     assert.deepEqual(setCall.slice(3), ['EX', '600']);
 
-    for (let i = 0; i < 3; i += 1) assert.equal(await rateLimited('1.2.3.4', 3), false);
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      assert.equal(await rateLimited('1.2.3.4', 3), false);
+    }
     assert.equal(await rateLimited('1.2.3.4', 3), true);
 
     assert.equal(await markSent('x:y'), true);
@@ -334,29 +364,78 @@ test('crypto and env', () => {
 // ---------- routes against a fake supabase ----------
 
 // Just enough of the query builder: select/is/gte/eq/order/range/limit/maybeSingle.
-function fakeDb(tables) {
+// Every select() call is recorded in `selects` as { table, columns }.
+function fakeDatabase(tables, selects = []) {
   return {
-    from(name) {
-      const state = { rows: tables[name], filters: [], limit: null, range: null, single: false };
+    from(tableName) {
+      const state = { rows: tables[tableName], filters: [], limit: null, range: null, single: false };
       if (state.rows instanceof Error) {
         const error = state.rows;
-        const failing = { select: () => failing, is: () => failing, gte: () => failing, eq: () => failing, order: () => failing, range: () => failing, limit: () => failing, maybeSingle: () => failing, then: (resolve) => resolve({ data: null, error }) };
+        const failing = {
+          select: () => failing,
+          is: () => failing,
+          gte: () => failing,
+          eq: () => failing,
+          order: () => failing,
+          range: () => failing,
+          limit: () => failing,
+          maybeSingle: () => failing,
+          then: (resolve) => resolve({ data: null, error }),
+        };
         return failing;
       }
+      const addFilter = (test) => {
+        state.filters.push(test);
+        return builder;
+      };
       const builder = {
-        select: () => builder,
-        is: (column, value) => (state.filters.push((r) => (r[column] ?? null) === value), builder),
-        gte: (column, value) => (state.filters.push((r) => r[column] >= value), builder),
-        eq: (column, value) => (state.filters.push((r) => r[column] === value), builder),
+        select(columns) {
+          selects.push({ table: tableName, columns });
+          return builder;
+        },
+        is: (column, value) => addFilter((row) => {
+          let current = null;
+          if (row[column] !== undefined) {
+            current = row[column];
+          }
+          return current === value;
+        }),
+        gte: (column, value) => addFilter((row) => row[column] >= value),
+        eq: (column, value) => addFilter((row) => row[column] === value),
         order: () => builder,
-        range: (from, to) => ((state.range = [from, to]), builder),
-        limit: (n) => ((state.limit = n), builder),
-        maybeSingle: () => ((state.single = true), builder),
+        range(from, to) {
+          state.range = [from, to];
+          return builder;
+        },
+        limit(count) {
+          state.limit = count;
+          return builder;
+        },
+        maybeSingle() {
+          state.single = true;
+          return builder;
+        },
         then(resolve) {
-          let rows = (state.rows || []).filter((r) => state.filters.every((f) => f(r)));
-          if (state.range) rows = rows.slice(state.range[0], state.range[1] + 1);
-          if (state.limit) rows = rows.slice(0, state.limit);
-          resolve({ data: state.single ? rows[0] || null : rows, error: null });
+          let sourceRows = [];
+          if (state.rows) {
+            sourceRows = state.rows;
+          }
+          let rows = sourceRows.filter((row) => state.filters.every((matches) => matches(row)));
+          if (state.range) {
+            rows = rows.slice(state.range[0], state.range[1] + 1);
+          }
+          if (state.limit) {
+            rows = rows.slice(0, state.limit);
+          }
+          if (state.single) {
+            let first = null;
+            if (rows[0]) {
+              first = rows[0];
+            }
+            resolve({ data: first, error: null });
+            return;
+          }
+          resolve({ data: rows, error: null });
         },
       };
       return builder;
@@ -364,16 +443,22 @@ function fakeDb(tables) {
   };
 }
 
+// A minimal Node response: records the status, headers and body.
 function fakeResponse() {
   const headers = {};
   return {
     statusCode: 0,
     headersSent: false,
     body: '',
-    setHeader: (k, v) => (headers[k.toLowerCase()] = v),
-    getHeader: (k) => headers[k.toLowerCase()],
+    setHeader(name, value) {
+      headers[name.toLowerCase()] = value;
+    },
+    getHeader: (name) => headers[name.toLowerCase()],
     end(text) {
-      this.body = text || '';
+      this.body = '';
+      if (text) {
+        this.body = text;
+      }
       this.headersSent = true;
     },
     headers,
@@ -383,7 +468,7 @@ function fakeResponse() {
 test('GET /api/furcons: maps cons, falls back to computed week, tolerates missing change table', async () => {
   const today = todayInSingapore();
   useTestClient(
-    fakeDb({
+    fakeDatabase({
       gftvonelink_furcons: [
         ROW({ id: '2026-aaaaaaaaaa', start_date: today, end_date: today }),
         ROW({ id: '2026-bbbbbbbbbb', start_date: shiftDays(today, 3), end_date: shiftDays(today, 4) }),
@@ -406,8 +491,8 @@ test('GET /api/furcons: maps cons, falls back to computed week, tolerates missin
   assert.equal(body.ok, true);
   assert.equal(body.cons.length, 2, 'gone rows are excluded');
   assert.equal(body.stale, true, 'no sync state means stale');
-  assert.deepEqual(body.week.ongoing.map((c) => c.id), ['2026-aaaaaaaaaa']);
-  assert.deepEqual(body.week.upcoming.map((c) => c.id), ['2026-bbbbbbbbbb']);
+  assert.deepEqual(body.week.ongoing.map((con) => con.id), ['2026-aaaaaaaaaa']);
+  assert.deepEqual(body.week.upcoming.map((con) => con.id), ['2026-bbbbbbbbbb']);
   assert.deepEqual(body.changes, []);
   assert.match(response.headers['cache-control'], /s-maxage=900/);
 });
@@ -415,7 +500,7 @@ test('GET /api/furcons: maps cons, falls back to computed week, tolerates missin
 test('GET /api/furcons: uses a fresh OneLink sync for the week', async () => {
   const today = todayInSingapore();
   useTestClient(
-    fakeDb({
+    fakeDatabase({
       gftvonelink_furcons: [ROW()],
       gftvonelink_settings: [
         {
@@ -437,7 +522,7 @@ test('GET /api/furcons: uses a fresh OneLink sync for the week', async () => {
 });
 
 test('loadRecentChanges returns [] when the table errors', async () => {
-  useTestClient(fakeDb({ gftvfurst_changes: new Error('missing') }));
+  useTestClient(fakeDatabase({ gftvfurst_changes: new Error('missing') }));
   const realError = console.error;
   console.error = () => {};
   try {
@@ -445,4 +530,206 @@ test('loadRecentChanges returns [] when the table errors', async () => {
   } finally {
     console.error = realError;
   }
+});
+
+// ---------- data minimisation and user isolation ----------
+
+const RAW_DEVICE_ID = '11111111-2222-3333-4444-555555555555';
+const SITE_ORIGIN = 'https://furst.globalfurry.tv';
+const SUBSCRIPTION = { endpoint: 'https://fcm.googleapis.com/fcm/send/secret-endpoint', keys: { p256dh: 'abc_-', auth: 'def_-' } };
+
+// Runs a test body against a fake Redis and a configured bot, then restores
+// everything. The body receives the fake so it can inspect what was stored.
+async function withFakeKeyValueStore(testBody) {
+  const realFetch = globalThis.fetch;
+  const environmentNames = ['KV_REST_API_URL', 'KV_REST_API_TOKEN', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_BOT_USERNAME'];
+  const fake = fakeRedis();
+  globalThis.fetch = fake.handler;
+  process.env.KV_REST_API_URL = 'https://kv.example.com';
+  process.env.KV_REST_API_TOKEN = 'secret-token';
+  process.env.TELEGRAM_BOT_USERNAME = 'FurstTestBot';
+  process.env.TELEGRAM_BOT_TOKEN = '';
+  try {
+    await testBody(fake);
+  } finally {
+    globalThis.fetch = realFetch;
+    for (const name of environmentNames) {
+      delete process.env[name];
+    }
+  }
+}
+
+function deviceRequest(method, { body, queryString = {} } = {}) {
+  return {
+    method,
+    headers: { origin: SITE_ORIGIN, 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.9' },
+    query: { id: RAW_DEVICE_ID, ...queryString },
+    url: `/api/devices/${RAW_DEVICE_ID}`,
+    body,
+  };
+}
+
+test('deviceKey is the sha256 hex of the id', () => {
+  assert.match(deviceKey(RAW_DEVICE_ID), /^[0-9a-f]{64}$/);
+  assert.equal(deviceKey(RAW_DEVICE_ID), deviceKey(RAW_DEVICE_ID));
+  assert.notEqual(deviceKey(RAW_DEVICE_ID), deviceKey(`${RAW_DEVICE_ID}0`));
+  assert.ok(!deviceKey(RAW_DEVICE_ID).includes(RAW_DEVICE_ID));
+});
+
+test('PUT /api/devices/:id answers exactly { ok, prefs, telegramLinked } and KV never holds the raw id', async () => {
+  await withFakeKeyValueStore(async (fake) => {
+    const key = deviceKey(RAW_DEVICE_ID);
+    // A device already linked to a Telegram chat, as the webhook leaves it.
+    await devices.set(key, { subscription: null, prefs: DEFAULT_PREFS, locale: 'en', telegram: '987654321', updatedAt: 'then' });
+
+    const response = fakeResponse();
+    await deviceRoute(deviceRequest('PUT', { body: { subscription: SUBSCRIPTION, prefs: { digest: false }, locale: 'zh' } }), response);
+
+    assert.equal(response.statusCode, 200);
+    const answer = JSON.parse(response.body);
+    assert.deepEqual(Object.keys(answer).sort(), ['ok', 'prefs', 'telegramLinked']);
+    assert.equal(answer.telegramLinked, true);
+    assert.equal(answer.prefs.digest, false);
+    for (const secret of ['secret-endpoint', '987654321', 'updatedAt', RAW_DEVICE_ID]) {
+      assert.equal(response.body.includes(secret), false, `the answer must not contain ${secret}`);
+    }
+
+    // Stored under the hash, and the raw id appears in no Redis command at all.
+    const stored = await devices.get(key);
+    assert.equal(stored.subscription.endpoint, SUBSCRIPTION.endpoint);
+    assert.equal(stored.telegram, '987654321', 'the Telegram link is kept');
+    assert.equal(JSON.stringify(fake.calls).includes(RAW_DEVICE_ID), false);
+    assert.equal(JSON.stringify([...fake.hashes.get('gftvfurst:devices').keys()]).includes(RAW_DEVICE_ID), false);
+    assert.equal(await devices.get(RAW_DEVICE_ID), null, 'nothing is filed under the raw id');
+  });
+});
+
+test('POST test and DELETE /api/devices/:id answer only what the page needs', async () => {
+  await withFakeKeyValueStore(async (fake) => {
+    const key = deviceKey(RAW_DEVICE_ID);
+    await devices.set(key, { subscription: SUBSCRIPTION, prefs: DEFAULT_PREFS, locale: 'en', telegram: '987654321', updatedAt: 'then' });
+    await chats.set('987654321', { prefs: DEFAULT_PREFS, locale: 'en', device: key, kind: 'private', updatedAt: 'then' });
+
+    const realError = console.error;
+    console.error = () => {};
+    const testResponse = fakeResponse();
+    try {
+      await deviceRoute(deviceRequest('POST', { body: {}, queryString: { action: 'test' } }), testResponse);
+    } finally {
+      console.error = realError;
+    }
+    const testAnswer = JSON.parse(testResponse.body);
+    assert.deepEqual(Object.keys(testAnswer).sort(), ['ok', 'sent']);
+    assert.deepEqual(Object.keys(testAnswer.sent).sort(), ['push', 'telegram']);
+    assert.equal(testResponse.body.includes('987654321'), false);
+
+    const deleteResponse = fakeResponse();
+    await deviceRoute(deviceRequest('DELETE'), deleteResponse);
+    assert.equal(deleteResponse.statusCode, 204);
+    assert.equal(deleteResponse.body, '');
+    assert.equal(await devices.get(key), null);
+    assert.equal((await chats.get('987654321')).device, null, 'the chat keeps working on its own');
+    assert.equal(JSON.stringify(fake.calls).includes(RAW_DEVICE_ID), false);
+  });
+});
+
+test('PUT /api/devices/:id: a bad body gets a generic code, not the reason', async () => {
+  await withFakeKeyValueStore(async () => {
+    const response = fakeResponse();
+    const realWarn = console.warn;
+    console.warn = () => {};
+    try {
+      await deviceRoute(deviceRequest('PUT', { body: { prefs: { follows: ['nope'] } } }), response);
+    } finally {
+      console.warn = realWarn;
+    }
+    assert.equal(response.statusCode, 400);
+    assert.deepEqual(JSON.parse(response.body), { ok: false, error: 'invalid' });
+  });
+});
+
+test('POST /api/telegram/link answers { ok, url } and the token holds the hashed key', async () => {
+  await withFakeKeyValueStore(async (fake) => {
+    process.env.TELEGRAM_BOT_TOKEN = 'bot-token';
+    const key = deviceKey(RAW_DEVICE_ID);
+    await devices.set(key, { subscription: null, prefs: DEFAULT_PREFS, locale: 'en', telegram: null, updatedAt: 'then' });
+
+    const request = {
+      method: 'POST',
+      headers: { origin: SITE_ORIGIN, 'content-type': 'application/json' },
+      query: { device: RAW_DEVICE_ID },
+      url: '/api/telegram/link',
+      body: {},
+    };
+    const response = fakeResponse();
+    await telegramLinkRoute(request, response);
+    const answer = JSON.parse(response.body);
+    assert.deepEqual(Object.keys(answer).sort(), ['ok', 'url']);
+    assert.match(answer.url, /^https:\/\/t\.me\/FurstTestBot\?start=[A-Za-z0-9_-]{16,}$/);
+
+    const token = answer.url.split('start=')[1];
+    assert.equal(await linkTokens.take(token), key, 'the token maps to the hashed key');
+    assert.equal(JSON.stringify(fake.calls).includes(RAW_DEVICE_ID), false);
+
+    const unlinkResponse = fakeResponse();
+    await telegramLinkRoute({ ...request, method: 'DELETE' }, unlinkResponse);
+    assert.deepEqual(JSON.parse(unlinkResponse.body), { ok: true });
+  });
+});
+
+test('GET /api/config answers only flags and public keys', async () => {
+  await withFakeKeyValueStore(async () => {
+    process.env.TELEGRAM_BOT_TOKEN = 'bot-token';
+    const response = fakeResponse();
+    await configRoute({ method: 'GET', headers: {}, url: '/api/config' }, response);
+    const answer = JSON.parse(response.body);
+    assert.deepEqual(Object.keys(answer).sort(), ['channel', 'ok', 'push', 'telegram']);
+    assert.deepEqual(Object.keys(answer.push).sort(), ['enabled', 'publicKey']);
+    assert.deepEqual(answer.telegram, { enabled: true, username: 'FurstTestBot' });
+    assert.equal(response.body.includes('bot-token'), false);
+  });
+});
+
+test('Supabase reads name their columns (no star) and /api/furcons sends only the page fields', async () => {
+  const selects = [];
+  const today = todayInSingapore();
+  useTestClient(
+    fakeDatabase(
+      {
+        gftvonelink_furcons: [ROW({ id: '2026-aaaaaaaaaa', start_date: today, end_date: today })],
+        gftvonelink_settings: [],
+        gftvfurst_changes: [
+          {
+            id: 9,
+            con_id: '2026-aaaaaaaaaa',
+            kind: 'removed',
+            name: 'Test Con',
+            year: 2026,
+            country: 'sg',
+            before: { status: 'To Hold', region: 'Singapore', start: '2026-12-25', end: null, dateText: null, internal: 'x' },
+            after: null,
+            detected_at: new Date().toISOString(),
+          },
+        ],
+      },
+      selects
+    )
+  );
+  const response = fakeResponse();
+  await furconsRoute({ method: 'GET', headers: {}, url: '/api/furcons' }, response);
+  const body = JSON.parse(response.body);
+
+  assert.ok(selects.length >= 3);
+  for (const select of selects) {
+    const namesColumns = typeof select.columns === 'string' && select.columns !== '*' && !select.columns.includes('*');
+    assert.ok(namesColumns, `${select.table} must name its columns`);
+  }
+  assert.equal(selects.find((select) => select.table === 'gftvonelink_furcons').columns, CON_COLUMNS);
+  assert.equal(selects.find((select) => select.table === 'gftvfurst_changes').columns, CHANGE_COLUMNS);
+  assert.equal(CON_COLUMNS.includes('gone_at'), false);
+
+  const conFields = ['coverage', 'country', 'dateText', 'end', 'id', 'link', 'name', 'online', 'region', 'start', 'status', 'year'].sort();
+  assert.deepEqual(Object.keys(body.cons[0]).sort(), conFields);
+  assert.deepEqual(Object.keys(body.changes[0]).sort(), ['after', 'at', 'before', 'conId', 'country', 'kind', 'name', 'year']);
+  assert.deepEqual(Object.keys(body.changes[0].before).sort(), ['dateText', 'end', 'start', 'status']);
 });

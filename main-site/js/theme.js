@@ -1,6 +1,11 @@
-// js/theme.js, copied verbatim from gftv-theme.md section 2 with APP_KEY set.
+// js/theme.js
+// This is the code from gftv-theme.md (section 2) rewritten for readability:
+// same exports, same storage keys (gftv-furst.mode, gftv-furst.colorTheme),
+// same daylight hours, same behaviour. Only the names and the control flow
+// were spelled out in plain words.
+//
 // Two axes: colour theme and light/dark mode.
-// Default is always classic + light, regardless of OS preference.
+// Default is always classic + light, regardless of the OS preference.
 
 const APP_KEY = "gftv-furst";
 
@@ -27,18 +32,30 @@ const LEGACY_MAP = {
   hello: { colorTheme: "hello", mode: "light" },
 };
 
+// Moves a value saved under the old single "gftv-theme" key onto the two new
+// keys, once. If the new colour key already exists there is nothing to do.
 function migrateLegacy() {
-  if (localStorage.getItem(KEY_COLOR)) return;
-  const old = localStorage.getItem(LEGACY_KEY);
-  const mapped = LEGACY_MAP[old] || { colorTheme: "classic", mode: "light" };
+  if (localStorage.getItem(KEY_COLOR)) {
+    return;
+  }
+  const legacyValue = localStorage.getItem(LEGACY_KEY);
+  let mapped = LEGACY_MAP[legacyValue];
+  if (!mapped) {
+    mapped = { colorTheme: "classic", mode: "light" };
+  }
   localStorage.setItem(KEY_COLOR, mapped.colorTheme);
   localStorage.setItem(KEY_MODE, mapped.mode);
   localStorage.removeItem(LEGACY_KEY);
 }
 
+// The saved colour theme id, or "classic" when nothing valid is saved.
 export function getStoredColorTheme() {
-  const v = localStorage.getItem(KEY_COLOR);
-  return COLOR_THEMES.some((t) => t.id === v) ? v : "classic";
+  const storedValue = localStorage.getItem(KEY_COLOR);
+  const isKnownTheme = COLOR_THEMES.some((theme) => theme.id === storedValue);
+  if (isKnownTheme) {
+    return storedValue;
+  }
+  return "classic";
 }
 
 /* Mode preference and mode are different things. The preference is what the
@@ -55,19 +72,34 @@ export const MODE_PREFERENCES = ["light", "dark", "time"];
 export const LIGHT_FROM_HOUR = 9;
 export const LIGHT_UNTIL_HOUR = 18;
 
+// The saved mode preference ("light", "dark" or "time"), defaulting to light.
 export function getModePreference() {
-  const v = localStorage.getItem(KEY_MODE);
-  return MODE_PREFERENCES.includes(v) ? v : "light";
+  const storedValue = localStorage.getItem(KEY_MODE);
+  if (MODE_PREFERENCES.includes(storedValue)) {
+    return storedValue;
+  }
+  return "light";
 }
 
+// True between 09:00 and 17:59 local time.
 export function isDaylightHours(now = new Date()) {
   const hour = now.getHours();
   return hour >= LIGHT_FROM_HOUR && hour < LIGHT_UNTIL_HOUR;
 }
 
+// Turns a preference into the mode the document should be in: "time" becomes
+// light or dark depending on the clock, anything unknown becomes light.
 export function resolveMode(preference) {
-  if (preference === "time") return isDaylightHours() ? "light" : "dark";
-  return preference === "dark" ? "dark" : "light";
+  if (preference === "time") {
+    if (isDaylightHours()) {
+      return "light";
+    }
+    return "dark";
+  }
+  if (preference === "dark") {
+    return "dark";
+  }
+  return "light";
 }
 
 // The mode the document is in right now, resolved. What syncMeta, the theme
@@ -76,33 +108,45 @@ export function getStoredMode() {
   return resolveMode(getModePreference());
 }
 
+// Keeps the browser chrome colour (meta theme-color) matching the page.
 function syncMeta() {
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (!meta) return;
-  const key = `${getStoredColorTheme()}:${getStoredMode()}`;
-  meta.setAttribute("content", THEME_COLOR[key]);
+  const metaElement = document.querySelector('meta[name="theme-color"]');
+  if (!metaElement) {
+    return;
+  }
+  const combination = `${getStoredColorTheme()}:${getStoredMode()}`;
+  metaElement.setAttribute("content", THEME_COLOR[combination]);
 }
 
-export function applyColorTheme(id) {
-  const theme = COLOR_THEMES.find((t) => t.id === id) || COLOR_THEMES[0];
+// Applies and saves a colour theme. An unknown id falls back to the first one.
+export function applyColorTheme(themeId) {
+  let theme = COLOR_THEMES.find((candidate) => candidate.id === themeId);
+  if (!theme) {
+    theme = COLOR_THEMES[0];
+  }
   document.documentElement.setAttribute("data-color-theme", theme.id);
   localStorage.setItem(KEY_COLOR, theme.id);
   syncMeta();
   return theme;
 }
 
+// Applies and saves a mode preference, and returns the resolved mode
+// (light or dark). An unknown preference falls back to light.
 export function applyMode(preference) {
-  const chosen = MODE_PREFERENCES.includes(preference) ? preference : "light";
-  const resolved = resolveMode(chosen);
+  let chosenPreference = "light";
+  if (MODE_PREFERENCES.includes(preference)) {
+    chosenPreference = preference;
+  }
+  const resolvedMode = resolveMode(chosenPreference);
 
-  document.documentElement.setAttribute("data-mode", resolved);
-  document.documentElement.setAttribute("data-mode-preference", chosen);
-  localStorage.setItem(KEY_MODE, chosen);
+  document.documentElement.setAttribute("data-mode", resolvedMode);
+  document.documentElement.setAttribute("data-mode-preference", chosenPreference);
+  localStorage.setItem(KEY_MODE, chosenPreference);
 
   syncMeta();
   scheduleModeCheck();
 
-  return resolved;
+  return resolvedMode;
 }
 
 /* Keeping the time based mode honest while the page stays open. Delete this
@@ -112,58 +156,71 @@ let modeTimer = null;
 let watchingVisibility = false;
 
 // Milliseconds until the next 09:00 or 18:00, whichever comes first.
-function msUntilNextBoundary(now = new Date()) {
-  const next = new Date(now);
-  next.setMinutes(0, 0, 0);
+function millisecondsUntilNextBoundary(now = new Date()) {
+  const nextBoundary = new Date(now);
+  nextBoundary.setMinutes(0, 0, 0);
 
   const hour = now.getHours();
   if (hour < LIGHT_FROM_HOUR) {
-    next.setHours(LIGHT_FROM_HOUR);
+    nextBoundary.setHours(LIGHT_FROM_HOUR);
   } else if (hour < LIGHT_UNTIL_HOUR) {
-    next.setHours(LIGHT_UNTIL_HOUR);
+    nextBoundary.setHours(LIGHT_UNTIL_HOUR);
   } else {
-    next.setDate(next.getDate() + 1);
-    next.setHours(LIGHT_FROM_HOUR);
+    nextBoundary.setDate(nextBoundary.getDate() + 1);
+    nextBoundary.setHours(LIGHT_FROM_HOUR);
   }
 
   // A second of slack, so a timer that fires a fraction early does not land
   // back in the hour it just left and reschedule itself in a tight loop.
-  return Math.max(1000, next.getTime() - now.getTime() + 1000);
+  return Math.max(1000, nextBoundary.getTime() - now.getTime() + 1000);
 }
 
+// Sets (or clears) the timer that re-checks the mode at the next boundary.
+// Only the "time" preference needs a timer. The first call also starts
+// listening for the tab becoming visible, because browsers pause timers in
+// background tabs and the mode could be stale when the person comes back.
 function scheduleModeCheck() {
   if (modeTimer !== null) {
     clearTimeout(modeTimer);
     modeTimer = null;
   }
 
-  if (getModePreference() !== "time") return;
+  if (getModePreference() !== "time") {
+    return;
+  }
 
   modeTimer = setTimeout(() => {
     modeTimer = null;
     refreshTimeMode();
-  }, msUntilNextBoundary());
+  }, millisecondsUntilNextBoundary());
 
   if (!watchingVisibility && typeof document !== "undefined") {
     watchingVisibility = true;
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") refreshTimeMode();
+      if (document.visibilityState === "visible") {
+        refreshTimeMode();
+      }
     });
   }
 }
 
+// Re-resolves the time based mode. If it flipped (for example it just became
+// evening) the document is updated and a "gftv:modechange" event is sent so
+// the theme dialog can redraw. Does nothing for the light and dark preferences.
 export function refreshTimeMode() {
-  if (getModePreference() !== "time") return;
+  if (getModePreference() !== "time") {
+    return;
+  }
 
-  const resolved = resolveMode("time");
-  const current = document.documentElement.getAttribute("data-mode");
+  const resolvedMode = resolveMode("time");
+  const currentMode = document.documentElement.getAttribute("data-mode");
 
-  if (resolved !== current) {
-    document.documentElement.setAttribute("data-mode", resolved);
+  if (resolvedMode !== currentMode) {
+    document.documentElement.setAttribute("data-mode", resolvedMode);
     syncMeta();
     document.dispatchEvent(
       new CustomEvent("gftv:modechange", {
-        detail: { mode: resolved, preference: "time" },
+        detail: { mode: resolvedMode, preference: "time" },
       })
     );
   }
@@ -171,6 +228,7 @@ export function refreshTimeMode() {
   scheduleModeCheck();
 }
 
+// Call once at start up: migrates old storage, then applies the saved theme.
 export function initTheme() {
   migrateLegacy();
   applyColorTheme(getStoredColorTheme());
@@ -180,15 +238,15 @@ export function initTheme() {
 }
 
 // PDF export forces a light document, then restores both axes.
-export function withLightMode(fn) {
-  const mode = getStoredMode();
-  const theme = getStoredColorTheme();
+export function withLightMode(callbackFunction) {
+  const savedMode = getStoredMode();
+  const savedTheme = getStoredColorTheme();
   document.documentElement.setAttribute("data-color-theme", "classic");
   document.documentElement.setAttribute("data-mode", "light");
   return Promise.resolve()
-    .then(fn)
+    .then(callbackFunction)
     .finally(() => {
-      document.documentElement.setAttribute("data-color-theme", theme);
-      document.documentElement.setAttribute("data-mode", mode);
+      document.documentElement.setAttribute("data-color-theme", savedTheme);
+      document.documentElement.setAttribute("data-mode", savedMode);
     });
 }

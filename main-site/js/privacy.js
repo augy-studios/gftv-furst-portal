@@ -9,22 +9,32 @@ import { icon, hydrateIcons } from './icons.js';
 import { openModal, wireModals } from './ui.js';
 import { initUpdateBar } from './update-bar.js';
 
-const hour = (h) => `${String(h).padStart(2, '0')}:00`;
+// 9 becomes "09:00".
+function formatHour(hourNumber) {
+  return `${String(hourNumber).padStart(2, '0')}:00`;
+}
 
+// Marks the one active option in a group of toggle buttons and keeps aria-pressed in step.
+function markActive(elements, isActiveFor) {
+  elements.forEach((element) => {
+    const isActive = isActiveFor(element);
+    element.classList.toggle('active', isActive);
+    element.setAttribute('aria-pressed', String(isActive));
+  });
+}
+
+// Brings the theme dialog (mode buttons, colour swatches, note, header button) in line
+// with the current settings. Runs whenever the dialog opens or a setting changes.
 function syncThemeModal() {
   const preference = theme.getModePreference();
   const resolved = theme.getStoredMode();
   const colorTheme = theme.getStoredColorTheme();
-  document.querySelectorAll('#modeToggle .mode-btn').forEach((b) => {
-    const on = b.dataset.mode === preference;
-    b.classList.toggle('active', on);
-    b.setAttribute('aria-pressed', String(on));
-  });
+  markActive(document.querySelectorAll('#modeToggle .mode-btn'), (button) => button.dataset.mode === preference);
   const note = document.getElementById('modeNote');
   if (note) {
     if (preference === 'time') {
       note.textContent = translate('theme.time-note', {
-        from: hour(theme.LIGHT_FROM_HOUR), until: hour(theme.LIGHT_UNTIL_HOUR), mode: translate(`theme.mode.${resolved}`),
+        from: formatHour(theme.LIGHT_FROM_HOUR), until: formatHour(theme.LIGHT_UNTIL_HOUR), mode: translate(`theme.mode.${resolved}`),
       });
       note.hidden = false;
     } else {
@@ -32,22 +42,24 @@ function syncThemeModal() {
       note.textContent = '';
     }
   }
-  document.querySelectorAll('#swatchGrid .swatch').forEach((s) => {
-    const on = s.dataset.theme === colorTheme;
-    s.classList.toggle('active', on);
-    s.setAttribute('aria-pressed', String(on));
-  });
-  const button = document.getElementById('themeBtn');
-  if (button) {
-    button.innerHTML = icon(resolved === 'dark' ? 'moon' : 'sun');
-    button.setAttribute('aria-label', translate('theme.button', { mode: translate(`theme.mode.${resolved}`) }));
+  markActive(document.querySelectorAll('#swatchGrid .swatch'), (swatch) => swatch.dataset.theme === colorTheme);
+  const themeButton = document.getElementById('themeBtn');
+  if (themeButton) {
+    let iconName = 'sun';
+    if (resolved === 'dark') {
+      iconName = 'moon';
+    }
+    themeButton.innerHTML = icon(iconName);
+    themeButton.setAttribute('aria-label', translate('theme.button', { mode: translate(`theme.mode.${resolved}`) }));
   }
 }
 
 // Built with the DOM and style.setProperty: an inline style attribute would be refused by the CSP.
 function buildSwatches() {
   const grid = document.getElementById('swatchGrid');
-  if (!grid) return;
+  if (!grid) {
+    return;
+  }
   grid.replaceChildren();
   for (const item of theme.COLOR_THEMES) {
     const button = document.createElement('button');
@@ -74,19 +86,35 @@ function wireTheme() {
     return;
   }
   buildSwatches();
-  document.getElementById('themeBtn')?.addEventListener('click', () => { syncThemeModal(); openModal('themeModal'); });
-  document.getElementById('modeToggle')?.addEventListener('click', (event) => {
-    const b = event.target.closest('.mode-btn');
-    if (!b) return;
-    theme.applyMode(b.dataset.mode);
-    syncThemeModal();
-  });
-  document.getElementById('swatchGrid')?.addEventListener('click', (event) => {
-    const s = event.target.closest('.swatch');
-    if (!s) return;
-    theme.applyColorTheme(s.dataset.theme);
-    syncThemeModal();
-  });
+  const themeButton = document.getElementById('themeBtn');
+  if (themeButton) {
+    themeButton.addEventListener('click', () => {
+      syncThemeModal();
+      openModal('themeModal');
+    });
+  }
+  const modeToggle = document.getElementById('modeToggle');
+  if (modeToggle) {
+    modeToggle.addEventListener('click', (event) => {
+      const modeButton = event.target.closest('.mode-btn');
+      if (!modeButton) {
+        return;
+      }
+      theme.applyMode(modeButton.dataset.mode);
+      syncThemeModal();
+    });
+  }
+  const swatchGrid = document.getElementById('swatchGrid');
+  if (swatchGrid) {
+    swatchGrid.addEventListener('click', (event) => {
+      const swatch = event.target.closest('.swatch');
+      if (!swatch) {
+        return;
+      }
+      theme.applyColorTheme(swatch.dataset.theme);
+      syncThemeModal();
+    });
+  }
   document.addEventListener('gftv:modechange', syncThemeModal);
   onChange(syncThemeModal);
   syncThemeModal();
@@ -97,5 +125,7 @@ hydrateIcons();
 wireModals();
 wireTheme();
 initUpdateBar();
-const year = document.getElementById('currentYear');
-if (year) year.textContent = String(new Date().getFullYear());
+const yearElement = document.getElementById('currentYear');
+if (yearElement) {
+  yearElement.textContent = String(new Date().getFullYear());
+}

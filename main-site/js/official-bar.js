@@ -6,20 +6,23 @@
 //
 // The copy carries data-i18n keys and English as initial content, so the
 // i18n runtime translates it on its first pass like any other markup.
+//
+// The flag image uses a real src (not data-src): nothing hydrates a data-src,
+// and a real src paints on every page with no script help.
 (function () {
   // The two things a site has to know about officialness live together.
   var OFFICIAL_DOMAINS = ["globalfurry.tv", "gftv.asia"];
   var TRUSTED_SITES_URL = "https://gftv.asia/trusted-sites";
 
   var STORAGE_KEY = "gftv-furst.officialBar";
-  var MOTION_MS = 220;
+  var MOTION_MILLISECONDS = 220;
 
   var domains = OFFICIAL_DOMAINS.join(" or ");
 
   var html =
     '<div class="gov-bar" id="officialBar">' +
       '<div class="gov-bar-inner">' +
-        '<img class="gov-bar-mark" data-src="/gftv-flag.png" alt="" width="24" height="16">' +
+        '<img class="gov-bar-mark" src="/gftv-flag.png" alt="" width="24" height="16">' +
         '<p class="gov-bar-line">' +
           '<span class="gov-bar-line-long" data-i18n="official.line">An official Global Furry Television website</span>' +
           '<span class="gov-bar-line-short" data-i18n="official.line-short">An official GFTV website</span>' +
@@ -50,54 +53,86 @@
       '</div>' +
     '</div>';
 
-  var script = document.currentScript;
-  if (script) script.insertAdjacentHTML("afterend", html);
-  else document.body.insertAdjacentHTML("afterbegin", html);
+  // Insert the bar right where this script tag sits, or at the top of the body
+  // if the script tag cannot be found.
+  var scriptElement = document.currentScript;
+  if (scriptElement) {
+    scriptElement.insertAdjacentHTML("afterend", html);
+  } else {
+    document.body.insertAdjacentHTML("afterbegin", html);
+  }
 
-  var toggle = document.getElementById("officialBarToggle");
+  var toggleButton = document.getElementById("officialBarToggle");
   var panel = document.getElementById("officialBarPanel");
-  var fallback = null;
+  var fallbackTimer = null;
 
-  function remember(open) {
+  // Remembers whether the panel is open. Only the open state is stored.
+  function remember(isOpen) {
     try {
-      if (open) localStorage.setItem(STORAGE_KEY, "open");
-      else localStorage.removeItem(STORAGE_KEY);
-    } catch (e) { /* storage unavailable, the bar still works */ }
-  }
-
-  // Run fn once the height transition ends, or after a fallback in case it
-  // never fires (a zero-length transition, or a browser that skips it).
-  var pending = null;
-  function settle(fn) {
-    clearTimeout(fallback);
-    if (pending) panel.removeEventListener("transitionend", pending);
-    var done = false;
-    function once(e) {
-      if (done || (e && (e.target !== panel || e.propertyName !== "height"))) return;
-      done = true;
-      pending = null;
-      panel.removeEventListener("transitionend", once);
-      clearTimeout(fallback);
-      fn();
+      if (isOpen) {
+        localStorage.setItem(STORAGE_KEY, "open");
+      } else {
+        localStorage.removeItem(STORAGE_KEY);
+      }
+    } catch (storageError) {
+      /* storage unavailable, the bar still works */
     }
-    pending = once;
-    panel.addEventListener("transitionend", once);
-    fallback = setTimeout(once, MOTION_MS + 80);
   }
 
-  function open(animate) {
-    toggle.setAttribute("aria-expanded", "true");
+  // Run callbackFunction once the height transition ends, or after a fallback
+  // timer in case the event never fires (a zero-length transition, or a
+  // browser that skips it). Only the latest request is kept, so quick double
+  // clicks cannot run stale cleanups.
+  var pendingListener = null;
+  function settle(callbackFunction) {
+    clearTimeout(fallbackTimer);
+    if (pendingListener) {
+      panel.removeEventListener("transitionend", pendingListener);
+    }
+    var isDone = false;
+    function runOnce(event) {
+      if (isDone) {
+        return;
+      }
+      if (event && (event.target !== panel || event.propertyName !== "height")) {
+        return;
+      }
+      isDone = true;
+      pendingListener = null;
+      panel.removeEventListener("transitionend", runOnce);
+      clearTimeout(fallbackTimer);
+      callbackFunction();
+    }
+    pendingListener = runOnce;
+    panel.addEventListener("transitionend", runOnce);
+    fallbackTimer = setTimeout(runOnce, MOTION_MILLISECONDS + 80);
+  }
+
+  // Opens the panel, animating its height from the current height (0 when
+  // closed) to its full content height. Without animation it just shows it.
+  function openPanel(shouldAnimate) {
+    toggleButton.setAttribute("aria-expanded", "true");
     panel.hidden = false;
-    if (!animate) { panel.style.height = ""; return; }
-    var from = panel.style.height ? panel.getBoundingClientRect().height : 0;
-    panel.style.height = from + "px";
+    if (!shouldAnimate) {
+      panel.style.height = "";
+      return;
+    }
+    var startHeight = 0;
+    if (panel.style.height) {
+      startHeight = panel.getBoundingClientRect().height;
+    }
+    panel.style.height = startHeight + "px";
+    // Reading offsetHeight forces a layout so the transition has a start value.
     void panel.offsetHeight;
     panel.style.height = panel.scrollHeight + "px";
-    settle(function () { panel.style.height = ""; });
+    settle(function () {
+      panel.style.height = "";
+    });
   }
 
-  function close() {
-    toggle.setAttribute("aria-expanded", "false");
+  // Closes the panel by animating down to 0, then hides it for good.
+  function closePanel() {
+    toggleButton.setAttribute("aria-expanded", "false");
     panel.style.height = panel.getBoundingClientRect().height + "px";
     void panel.offsetHeight;
     panel.style.height = "0px";
@@ -108,12 +143,22 @@
   }
 
   var wasOpen = false;
-  try { wasOpen = localStorage.getItem(STORAGE_KEY) === "open"; } catch (e) {}
-  if (wasOpen) open(false);
+  try {
+    wasOpen = localStorage.getItem(STORAGE_KEY) === "open";
+  } catch (storageError) {
+    /* storage unavailable: start closed */
+  }
+  if (wasOpen) {
+    openPanel(false);
+  }
 
-  toggle.addEventListener("click", function () {
-    var isOpen = toggle.getAttribute("aria-expanded") === "true";
-    if (isOpen) close(); else open(true);
+  toggleButton.addEventListener("click", function () {
+    var isOpen = toggleButton.getAttribute("aria-expanded") === "true";
+    if (isOpen) {
+      closePanel();
+    } else {
+      openPanel(true);
+    }
     remember(!isOpen);
   });
 })();

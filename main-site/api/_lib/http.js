@@ -10,6 +10,7 @@ import { siteOrigin } from './env.js';
 
 const MAX_BODY_BYTES = 32 * 1024;
 
+// Writes a JSON body with the given status code.
 export function send(response, status, body) {
   response.statusCode = status;
   response.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -21,14 +22,18 @@ export function send(response, status, body) {
   response.end(JSON.stringify(body));
 }
 
+// Answers 200 with { ok: true } plus any extra data.
 export function ok(response, data = {}) {
   send(response, 200, { ok: true, ...data });
 }
 
+// Answers an error with a short machine readable code, never internals.
 export function fail(response, status, error, extra = {}) {
   send(response, status, { ok: false, error, ...extra });
 }
 
+// Answers an error with a short machine readable code, never internals.
+// Answers a generic 500 and logs the real cause server side only.
 export function failInternal(response, cause, where) {
   let detail = cause;
   if (cause !== null && cause !== undefined && cause.message !== null && cause.message !== undefined) {
@@ -143,6 +148,7 @@ function readStream(request, maxBytes) {
   });
 }
 
+// Reads one query parameter as text, or an empty text when absent.
 export function query(request, name) {
   let value;
   if (request.query !== null && request.query !== undefined) {

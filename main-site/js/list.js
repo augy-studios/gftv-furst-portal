@@ -5,7 +5,7 @@
 // Cards are built with the DOM, never with markup strings that hold sheet text:
 // con names and notes come from a Google Sheet that people edit.
 
-import { t, getLocale } from '../assets/i18n/i18n.js';
+import { t as translate, getLocale } from '../assets/i18n/i18n.js';
 import { icon, iconNode, flag, linkPlatform } from './icons.js';
 import { createElement, toast } from './ui.js';
 import {
@@ -21,8 +21,12 @@ import { isFollowing, toggleFollow, FOLLOW_LIMIT } from './follows.js';
 // The icon name for a link platform from icons.js.
 const PLATFORM_ICONS = { website: 'globe', x: 'x-brand', other: 'link' };
 
+// Some link platforms use a differently named icon; the rest use their own id.
 export function platformIconName(id) {
-  return PLATFORM_ICONS[id] || id;
+  if (PLATFORM_ICONS[id]) {
+    return PLATFORM_ICONS[id];
+  }
+  return id;
 }
 
 // A con's flag, or the globe for a con with no country. Decorative: the country
@@ -33,13 +37,15 @@ export function flagNode(country, className = 'con-flag') {
   return span;
 }
 
+// The coloured status label of a con (confirmed, cancelled and so on).
 export function statusBadge(con) {
   return createElement('span', {
     class: `status status-${statusSlug(con.status)}`,
-    text: t(statusKey(con.status)),
+    text: translate(statusKey(con.status)),
   });
 }
 
+// A small "in 3 days" style chip, or null when there is nothing to say.
 export function countdownChip(con, today) {
   const text = countdownText(con, today);
   if (!text) {
@@ -51,12 +57,21 @@ export function countdownChip(con, today) {
 
 // The "where" line: region, plus the country when it adds something.
 export function whereText(con, locale) {
-  const region = String(con.region || '').trim();
-  const country = con.country ? countryName(con.country, locale) : '';
+  let region = '';
+  if (con.region) {
+    region = String(con.region).trim();
+  }
+  let country = '';
+  if (con.country) {
+    country = countryName(con.country, locale);
+  }
   if (region && country && fold(region) !== fold(country)) {
     return `${region} \u00b7 ${country}`;
   }
-  return region || country;
+  if (region) {
+    return region;
+  }
+  return country;
 }
 
 // The link button: platform icon and label, opens in a new tab.
@@ -66,13 +81,13 @@ export function linkButton(con, className = 'btn btn-small con-link') {
     return null;
   }
   const platform = linkPlatform(href);
-  const label = t(platform.labelKey);
+  const label = translate(platform.labelKey);
   const anchor = createElement('a', {
     class: className,
     href,
     target: '_blank',
     rel: 'noopener noreferrer',
-    'aria-label': t('list.open-link', { name: con.name, platform: label }),
+    'aria-label': translate('list.open-link', { name: con.name, platform: label }),
   });
   anchor.append(iconNode(platformIconName(platform.id)), createElement('span', { text: label }));
   return anchor;
@@ -82,8 +97,12 @@ export function linkButton(con, className = 'btn btn-small con-link') {
 // Following
 // ---------------------------------------------------------------------------
 
+// The star icon markup: filled when the con is followed.
 function followIcon(following) {
-  return icon(following ? 'star-filled' : 'star');
+  if (following) {
+    return icon('star-filled');
+  }
+  return icon('star');
 }
 
 // A follow star for a card. Several can show the same con at once (a week card,
@@ -96,7 +115,7 @@ export function followButton(con) {
     'data-follow-id': con.id,
     'data-follow-name': con.name,
     'aria-pressed': String(following),
-    'aria-label': t('list.follow-label', { name: con.name }),
+    'aria-label': translate('list.follow-label', { name: con.name }),
   });
   const mark = createElement('span', { class: 'icon', 'aria-hidden': 'true', 'data-follow-icon': '' });
   mark.innerHTML = followIcon(following);
@@ -111,7 +130,7 @@ export function followAction(id) {
   const before = isFollowing(id);
   const after = toggleFollow(id);
   if (!before && !after) {
-    toast(t('list.follow-limit', { max: FOLLOW_LIMIT }));
+    toast(translate('list.follow-limit', { max: FOLLOW_LIMIT }));
   }
   syncFollowButtons();
   return after;
@@ -128,7 +147,11 @@ export function syncFollowButtons(root = document) {
     }
     const text = button.querySelector('[data-follow-text]');
     if (text) {
-      text.textContent = t(following ? 'con.following' : 'con.follow');
+      if (following) {
+        text.textContent = translate('con.following');
+      } else {
+        text.textContent = translate('con.follow');
+      }
     }
   });
 }
@@ -137,14 +160,40 @@ export function syncFollowButtons(root = document) {
 // The card
 // ---------------------------------------------------------------------------
 
-// options: { today, locale, compact, onOpen(id) }
+// The locale from the options, or the page's current locale when none was given.
+function localeFrom(options) {
+  if (options.locale) {
+    return options.locale;
+  }
+  return getLocale();
+}
+
+// The "today" date from the options, or the real local today when none was given.
+function todayFrom(options) {
+  if (options.today) {
+    return options.today;
+  }
+  return localToday();
+}
+
+// One con as a list item: name, place, dates, badges and the link and follow
+// buttons. Clicking the main part opens the detail dialog through options.onOpen,
+// but a modified click (new tab, new window) is left to the browser.
+// options: { today, locale, compact, withYear, onOpen(id) }
 export function conCard(con, options = {}) {
-  const locale = options.locale || getLocale();
-  const today = options.today || localToday();
+  const locale = localeFrom(options);
+  const today = todayFrom(options);
   const slug = statusSlug(con.status);
 
+  let cardClass = 'con-card glass-card';
+  if (options.compact) {
+    cardClass += ' compact';
+  }
+  if (isCalledOff(con)) {
+    cardClass += ' called-off';
+  }
   const card = createElement('li', {
-    class: `con-card glass-card${options.compact ? ' compact' : ''}${isCalledOff(con) ? ' called-off' : ''}`,
+    class: cardClass,
     'data-id': con.id,
     'data-status': slug,
   });
@@ -191,17 +240,27 @@ export function conCard(con, options = {}) {
 
 // Which heading a con falls under: its start month, or "tba" with no date.
 function groupKey(con) {
-  return con.start ? con.start.slice(0, 7) : 'tba';
+  if (con.start) {
+    return con.start.slice(0, 7);
+  }
+  return 'tba';
 }
 
+// Draw the cons grouped under month headings.
 // options: { today, locale, limit, order: 'asc'|'desc', onOpen, onMore }
 // limit caps how many cards are drawn; a "Show more" button calls onMore().
 export function renderList(container, cons, options = {}) {
-  const locale = options.locale || getLocale();
-  const today = options.today || localToday();
-  const direction = options.order === 'desc' ? -1 : 1;
-  const limit = options.limit || 60;
-  const sorted = cons.slice().sort((a, b) => conSort(a, b, direction));
+  const locale = localeFrom(options);
+  const today = todayFrom(options);
+  let direction = 1;
+  if (options.order === 'desc') {
+    direction = -1;
+  }
+  let limit = 60;
+  if (options.limit) {
+    limit = options.limit;
+  }
+  const sorted = cons.slice().sort((first, second) => conSort(first, second, direction));
   const shown = sorted.slice(0, limit);
 
   const groups = [];
@@ -219,10 +278,11 @@ export function renderList(container, cons, options = {}) {
 
   const fragment = document.createDocumentFragment();
   for (const group of groups) {
-    const heading = createElement('h3', {
-      class: 'month-heading',
-      text: group.key === 'tba' ? t('list.tba') : formatMonth(group.key, locale),
-    });
+    let headingText = formatMonth(group.key, locale);
+    if (group.key === 'tba') {
+      headingText = translate('list.tba');
+    }
+    const heading = createElement('h3', { class: 'month-heading', text: headingText });
     const list = createElement('ul', { class: 'con-list' }, group.cons.map((con) => conCard(con, {
       today, locale, onOpen: options.onOpen, withYear: false,
     })));
@@ -234,9 +294,13 @@ export function renderList(container, cons, options = {}) {
     const more = createElement('button', {
       class: 'btn show-more',
       type: 'button',
-      text: t('browse.show-more', { count: remaining }),
+      text: translate('browse.show-more', { count: remaining }),
     });
-    more.addEventListener('click', () => options.onMore && options.onMore());
+    more.addEventListener('click', () => {
+      if (options.onMore) {
+        options.onMore();
+      }
+    });
     fragment.append(createElement('div', { class: 'show-more-row' }, [more]));
   }
   container.replaceChildren(fragment);
@@ -256,6 +320,8 @@ export function renderList(container, cons, options = {}) {
 // id "countrySelect"). Returns { setOptions(options, value), setValue(value) }.
 // An option is { value, label, count, country }.
 export function createCountryPicker(root, { onChange }) {
+  // Everything below is local to one picker: the elements, the current options
+  // and value, and the small functions that keep the screen in step with them.
   const button = createElement('button', {
     class: 'picker-btn',
     type: 'button',
@@ -288,19 +354,38 @@ export function createCountryPicker(root, { onChange }) {
   let typed = '';
   let typedTimer = null;
 
-  function current() {
-    return options.find((option) => option.value === value) || options[0];
+  // The chosen option, or the first one (All countries) if the value is unknown.
+  function currentOption() {
+    const found = options.find((option) => option.value === value);
+    if (found) {
+      return found;
+    }
+    return options[0];
   }
 
+  // The flag markup for an option; "all" gets the globe.
+  function optionFlag(option) {
+    if (option.value === 'all') {
+      return icon('globe');
+    }
+    return flag(safeCountry(option.country));
+  }
+
+  // Show the chosen option on the trigger button.
   function paintButton() {
-    const option = current();
+    const option = currentOption();
     if (!option) {
       return;
     }
-    buttonFlag.innerHTML = option.value === 'all' ? icon('globe') : flag(safeCountry(option.country));
-    buttonText.textContent = option.value === 'all' ? option.label : `${option.label} (${option.count})`;
+    buttonFlag.innerHTML = optionFlag(option);
+    if (option.value === 'all') {
+      buttonText.textContent = option.label;
+    } else {
+      buttonText.textContent = `${option.label} (${option.count})`;
+    }
   }
 
+  // Rebuild the list of options, with the chosen one marked selected.
   function paintList() {
     list.replaceChildren();
     options.forEach((option, index) => {
@@ -312,7 +397,7 @@ export function createCountryPicker(root, { onChange }) {
         'data-value': option.value,
       });
       const mark = createElement('span', { class: 'con-flag', 'aria-hidden': 'true' });
-      mark.innerHTML = option.value === 'all' ? icon('globe') : flag(safeCountry(option.country));
+      mark.innerHTML = optionFlag(option);
       item.append(
         mark,
         createElement('span', { class: 'picker-label', text: option.label }),
@@ -324,9 +409,14 @@ export function createCountryPicker(root, { onChange }) {
     highlight(active, false);
   }
 
+  // Move the highlight to an option, kept inside the list, and scroll it into
+  // view unless asked not to. aria-activedescendant tells screen readers which
+  // option is current while the keyboard focus stays on the list itself.
   function highlight(index, scroll = true) {
     active = Math.max(0, Math.min(options.length - 1, index));
-    list.querySelectorAll('.picker-option').forEach((item, i) => item.classList.toggle('is-active', i === active));
+    list.querySelectorAll('.picker-option').forEach((item, itemIndex) => {
+      item.classList.toggle('is-active', itemIndex === active);
+    });
     const item = list.children[active];
     if (item) {
       list.setAttribute('aria-activedescendant', item.id);
@@ -340,6 +430,7 @@ export function createCountryPicker(root, { onChange }) {
     return !panel.classList.contains('hidden');
   }
 
+  // Open the list with the highlight on the chosen option.
   function open() {
     if (isOpen() || options.length === 0) {
       return;
@@ -352,6 +443,8 @@ export function createCountryPicker(root, { onChange }) {
     highlight(active);
   }
 
+  // Close the list. Focus goes back to the button unless the user moved on
+  // (Tab or a click elsewhere), where pulling focus back would be wrong.
   function close(returnFocus = true) {
     if (!isOpen()) {
       return;
@@ -363,6 +456,7 @@ export function createCountryPicker(root, { onChange }) {
     }
   }
 
+  // Pick an option: close the list and tell the caller only if the value changed.
   function choose(index) {
     const option = options[index];
     close();
@@ -373,7 +467,13 @@ export function createCountryPicker(root, { onChange }) {
     }
   }
 
-  button.addEventListener('click', () => (isOpen() ? close() : open()));
+  button.addEventListener('click', () => {
+    if (isOpen()) {
+      close();
+    } else {
+      open();
+    }
+  });
   button.addEventListener('keydown', (event) => {
     if (['ArrowDown', 'ArrowUp'].includes(event.key)) {
       event.preventDefault();
@@ -381,6 +481,9 @@ export function createCountryPicker(root, { onChange }) {
     }
   });
 
+  // Listbox keyboard: arrows, Home, End and PageUp/PageDown move the highlight,
+  // Enter or Space picks, Escape closes, and typing letters jumps to a name
+  // (the typed text is forgotten after 700 milliseconds).
   list.addEventListener('keydown', (event) => {
     switch (event.key) {
       case 'ArrowDown': event.preventDefault(); highlight(active + 1); break;
@@ -423,8 +526,9 @@ export function createCountryPicker(root, { onChange }) {
   });
 
   return {
-    setOptions(next, nextValue) {
-      options = next;
+    // Replace the options (for example after the filters change the counts).
+    setOptions(nextOptions, nextValue) {
+      options = nextOptions;
       value = nextValue;
       if (!options.some((option) => option.value === value)) {
         value = 'all';
@@ -434,6 +538,7 @@ export function createCountryPicker(root, { onChange }) {
         paintList();
       }
     },
+    // Change the chosen value without calling onChange.
     setValue(nextValue) {
       value = nextValue;
       paintButton();

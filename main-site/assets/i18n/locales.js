@@ -7,12 +7,12 @@
 // to FLAGS in tools/make-icon-data.mjs (the tests check every flag draws).
 import en from './en.json' with { type: 'json' };
 import zh from './zh.json' with { type: 'json' };
-import ms from './ms.json' with { type: 'json' };
+import malay from './ms.json' with { type: 'json' };
 import ta from './ta.json' with { type: 'json' };
 import tl from './tl.json' with { type: 'json' };
 import id from './id.json' with { type: 'json' };
 
-export const locales = { en, zh, ms, ta, tl, id };
+export const locales = { en, zh, malay, ta, tl, id };
 
 export const registry = [
   { code: 'en', name: 'English', dir: 'ltr', flag: 'gb' },

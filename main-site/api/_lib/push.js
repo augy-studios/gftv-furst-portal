@@ -2,56 +2,76 @@
 // from the environment; subscriptions live on the device record in KV.
 
 import webpush from 'web-push';
-import { devices, kvConfigured } from './kv.js';
+import { devices, keyValueStoreConfigured } from './kv.js';
 
-const DEFAULT_TTL = 24 * 3600;
+const DEFAULT_TIME_TO_LIVE_SECONDS = 24 * 3600;
+const GONE_STATUS_CODES = [404, 410];
 
+// True when all three VAPID settings are present, so the server may sign pushes.
 export function vapidConfigured() {
-  return Boolean(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY && process.env.VAPID_SUBJECT);
+  const hasPublicKey = Boolean(process.env.VAPID_PUBLIC_KEY);
+  const hasPrivateKey = Boolean(process.env.VAPID_PRIVATE_KEY);
+  const hasSubject = Boolean(process.env.VAPID_SUBJECT);
+  if (!hasPublicKey || !hasPrivateKey) {
+    return false;
+  }
+  return hasSubject;
 }
 
+// True when pushes can be both signed and stored against a device.
 export function pushConfigured() {
-  return kvConfigured() && vapidConfigured();
+  if (!keyValueStoreConfigured()) {
+    return false;
+  }
+  return vapidConfigured();
 }
 
+// The public VAPID key the browser needs to subscribe, or null when unset.
 export function publicKey() {
-  return process.env.VAPID_PUBLIC_KEY || null;
+  if (process.env.VAPID_PUBLIC_KEY) {
+    return process.env.VAPID_PUBLIC_KEY;
+  }
+  return null;
 }
 
 // Sends one payload ({ title, body, url, tag, icon }) to a device's browser.
 // Returns 'sent', 'dropped' (the subscription is gone for good, and has been
-// removed from the device) or 'failed'. Pass { deviceId } so a dead
-// subscription can be cleared; device.id is used when it has one.
-export async function sendPush(device, payload, { ttl = DEFAULT_TTL, urgency = 'normal', deviceId = null } = {}) {
+// removed from the device) or 'failed'.
+//
+// `deviceKey` is the device's HASHED key (see kv.js deviceKey), the same one it
+// is stored under. It is only used to clear a dead subscription, and is never
+// logged. Without it a dead subscription cannot be cleared.
+export async function sendPush(device, payload, { timeToLive = DEFAULT_TIME_TO_LIVE_SECONDS, urgency = 'normal', deviceKey = null } = {}) {
   if (!device || !device.subscription || !vapidConfigured()) {
     return 'failed';
   }
   webpush.setVapidDetails(process.env.VAPID_SUBJECT, process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY);
   try {
-    await webpush.sendNotification(device.subscription, JSON.stringify(payload), { TTL: ttl, urgency });
+    await webpush.sendNotification(device.subscription, JSON.stringify(payload), { TTL: timeToLive, urgency });
     return 'sent';
   } catch (error) {
     // 404 and 410 mean the subscription is gone for good: permission revoked,
     // or site data cleared.
-    if (error.statusCode === 404 || error.statusCode === 410) {
-      const id = deviceId || device.id;
-      if (id) {
-        await dropSubscription(id).catch(() => {});
+    if (GONE_STATUS_CODES.includes(error.statusCode)) {
+      if (deviceKey) {
+        await dropSubscription(deviceKey).catch(() => {});
       }
       return 'dropped';
     }
-    console.error('[furst] push failed:', error.statusCode || '', error.body || error.message);
+    // Only the status code is logged: the error body can echo the push
+    // service's endpoint, which identifies the browser.
+    console.error('[furst] push failed, status', error.statusCode);
     return 'failed';
   }
 }
 
 // Only the subscription goes: the device keeps its prefs and Telegram link.
-async function dropSubscription(id) {
-  const device = await devices.get(id);
+async function dropSubscription(deviceKey) {
+  const device = await devices.get(deviceKey);
   if (!device) {
     return;
   }
   device.subscription = null;
   device.updatedAt = new Date().toISOString();
-  await devices.set(id, device);
+  await devices.set(deviceKey, device);
 }

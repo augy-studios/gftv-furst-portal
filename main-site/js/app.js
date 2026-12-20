@@ -8,7 +8,7 @@
 // from data.js, so a reload while offline still has something to show.
 
 import '../assets/i18n/boot.js';
-import { t, getLocale, onChange } from '../assets/i18n/i18n.js';
+import { t as translate, getLocale, onChange } from '../assets/i18n/i18n.js';
 import { initTheme } from './theme.js';
 import { initThemeModal } from './theme-modal.js';
 import { icon, hydrateIcons } from './icons.js';
@@ -50,7 +50,8 @@ const state = {
   updatesShown: UPDATES_STEP,
 };
 
-const el = (id) => document.getElementById(id);
+// Short lookup for the page's fixed elements by their id.
+const elementById = (id) => document.getElementById(id);
 let countryPicker = null;
 let searchTimer = null;
 let today = localToday();
@@ -80,6 +81,7 @@ function haystack(con) {
   return text;
 }
 
+// True when every typed word appears somewhere in the con's searchable text.
 function matchesQuery(con, tokens) {
   if (!tokens.length) {
     return true;
@@ -97,6 +99,7 @@ function isUpcoming(con) {
   return con.year >= Number(today.slice(0, 4));
 }
 
+// The year filter: everything, only what is still ahead, or one chosen year.
 function matchesYear(con) {
   if (state.year === 'all') {
     return true;
@@ -120,8 +123,7 @@ function filtered(options = {}) {
       return false;
     }
     if (!options.skipCountry && state.country !== 'all') {
-      const code = con.country || 'none';
-      if (code !== state.country) {
+      if (countryCodeOf(con) !== state.country) {
         return false;
       }
     }
@@ -135,9 +137,18 @@ function filtered(options = {}) {
   });
 }
 
+// True when anything other than the default view is being filtered.
 function hasActiveFilters() {
-  return Boolean(state.query) || state.year !== 'upcoming' || state.country !== 'all'
-    || state.statuses.size > 0 || state.followingOnly;
+  if (state.query) {
+    return true;
+  }
+  if (state.year !== 'upcoming' || state.country !== 'all') {
+    return true;
+  }
+  if (state.followingOnly) {
+    return true;
+  }
+  return state.statuses.size > 0;
 }
 
 // Newest first when looking back, soonest first when looking ahead.
@@ -148,19 +159,24 @@ function listOrder() {
   if (state.year === 'all') {
     return 'desc';
   }
-  return Number(state.year) >= Number(today.slice(0, 4)) ? 'asc' : 'desc';
+  if (Number(state.year) >= Number(today.slice(0, 4))) {
+    return 'asc';
+  }
+  return 'desc';
 }
 
 // ---------------------------------------------------------------------------
 // Toolbar
 // ---------------------------------------------------------------------------
 
+// Fill the year dropdown with "upcoming", "all" and every year in the data
+// (newest first). If the chosen year vanished from the data, fall back to upcoming.
 function buildYearSelect(data) {
-  const select = el('yearSelect');
-  const years = [...new Set(data.cons.map((con) => con.year))].filter(Boolean).sort((a, b) => b - a);
+  const select = elementById('yearSelect');
+  const years = [...new Set(data.cons.map((con) => con.year))].filter(Boolean).sort((first, second) => second - first);
   select.replaceChildren(
-    createElement('option', { value: 'upcoming', text: t('browse.year-upcoming') }),
-    createElement('option', { value: 'all', text: t('browse.year-all') }),
+    createElement('option', { value: 'upcoming', text: translate('browse.year-upcoming') }),
+    createElement('option', { value: 'all', text: translate('browse.year-all') }),
     ...years.map((year) => createElement('option', { value: String(year), text: String(year) })),
   );
   select.value = state.year;
@@ -170,75 +186,110 @@ function buildYearSelect(data) {
   }
 }
 
+// One filter chip per status that actually occurs in the data.
 function buildStatusChips(data) {
   const present = new Set(data.cons.map((con) => statusSlug(con.status)));
-  const box = el('statusFilter');
-  box.replaceChildren(...STATUS_ORDER.filter((slug) => present.has(slug)).map((slug) => {
-    const chip = createElement('button', {
-      class: 'chip',
-      type: 'button',
-      'data-status': slug,
-      'aria-pressed': String(state.statuses.has(slug)),
-      text: t(`status.${slug}`),
-    });
-    return chip;
-  }));
+  const box = elementById('statusFilter');
+  box.replaceChildren(...STATUS_ORDER.filter((slug) => present.has(slug)).map((slug) => createElement('button', {
+    class: 'chip',
+    type: 'button',
+    'data-status': slug,
+    'aria-pressed': String(state.statuses.has(slug)),
+    text: translate(`status.${slug}`),
+  })));
 }
 
+// The label of the "no country" option, or the country's name for a code.
+function countryOptionLabel(code, locale) {
+  if (code === 'none') {
+    return translate('browse.country-none');
+  }
+  return countryName(code, locale);
+}
+
+// The country code a con is counted under; 'none' when the sheet has no country.
+function countryCodeOf(con) {
+  if (con.country) {
+    return con.country;
+  }
+  return 'none';
+}
+
+// Rebuild the country picker. Counts come from the data filtered by everything
+// except the country, so the numbers show what picking each country would give.
 function buildCountryOptions() {
   const locale = getLocale();
   const counts = new Map();
   for (const con of filtered({ skipCountry: true })) {
-    const code = con.country || 'none';
-    counts.set(code, (counts.get(code) || 0) + 1);
+    const code = countryCodeOf(con);
+    let count = 0;
+    if (counts.has(code)) {
+      count = counts.get(code);
+    }
+    counts.set(code, count + 1);
   }
-  const total = [...counts.values()].reduce((sum, n) => sum + n, 0);
+  const total = [...counts.values()].reduce((sum, count) => sum + count, 0);
   const options = [...counts.entries()]
     .filter(([code]) => code !== 'none')
     .map(([code, count]) => ({ value: code, country: code, label: countryName(code, locale), count }))
-    .sort((a, b) => a.label.localeCompare(b.label, locale));
+    .sort((first, second) => first.label.localeCompare(second.label, locale));
   if (counts.has('none')) {
-    options.push({ value: 'none', country: null, label: t('browse.country-none'), count: counts.get('none') });
+    options.push({ value: 'none', country: null, label: translate('browse.country-none'), count: counts.get('none') });
   }
   // Keep the chosen country in the list even when other filters leave it empty.
   if (state.country !== 'all' && !options.some((option) => option.value === state.country)) {
+    let flagCountry = state.country;
+    if (state.country === 'none') {
+      flagCountry = null;
+    }
     options.push({
       value: state.country,
-      country: state.country === 'none' ? null : state.country,
-      label: state.country === 'none' ? t('browse.country-none') : countryName(state.country, locale),
+      country: flagCountry,
+      label: countryOptionLabel(state.country, locale),
       count: 0,
     });
   }
-  options.unshift({ value: 'all', country: null, label: t('browse.country-all'), count: total });
+  options.unshift({ value: 'all', country: null, label: translate('browse.country-all'), count: total });
   countryPicker.setOptions(options, state.country);
 }
 
+// Bring the toolbar controls in line with the filter state.
 function syncToolbarState() {
-  for (const chip of el('statusFilter').querySelectorAll('[data-status]')) {
+  for (const chip of elementById('statusFilter').querySelectorAll('[data-status]')) {
     chip.setAttribute('aria-pressed', String(state.statuses.has(chip.dataset.status)));
   }
-  el('followingOnly').setAttribute('aria-pressed', String(state.followingOnly));
-  el('yearSelect').value = state.year;
-  el('clearFilters').classList.toggle('hidden', !hasActiveFilters());
-  el('searchClear').classList.toggle('hidden', !state.query);
+  elementById('followingOnly').setAttribute('aria-pressed', String(state.followingOnly));
+  elementById('yearSelect').value = state.year;
+  elementById('clearFilters').classList.toggle('hidden', !hasActiveFilters());
+  elementById('searchClear').classList.toggle('hidden', !state.query);
 }
 
+// Switch between the list and the calendar. The choice is remembered on this
+// device (unless persist is false, used for the first draw), and focus moves to
+// the tab when the keyboard changed it.
 function setView(view, { focus = false, persist = true } = {}) {
-  state.view = view === 'calendar' ? 'calendar' : 'list';
+  state.view = 'list';
+  if (view === 'calendar') {
+    state.view = 'calendar';
+  }
   if (persist) {
     try { localStorage.setItem(VIEW_KEY, state.view); } catch { /* not remembered */ }
   }
-  for (const tab of el('viewTabs').querySelectorAll('[role="tab"]')) {
-    const on = tab.dataset.view === state.view;
-    tab.classList.toggle('active', on);
-    tab.setAttribute('aria-selected', String(on));
-    tab.tabIndex = on ? 0 : -1;
-    if (on && focus) {
+  for (const tab of elementById('viewTabs').querySelectorAll('[role="tab"]')) {
+    const isActive = tab.dataset.view === state.view;
+    tab.classList.toggle('active', isActive);
+    tab.setAttribute('aria-selected', String(isActive));
+    // Roving tabindex: only the active tab is a tab stop.
+    tab.tabIndex = -1;
+    if (isActive) {
+      tab.tabIndex = 0;
+    }
+    if (isActive && focus) {
       tab.focus();
     }
   }
-  el('listView').classList.toggle('hidden', state.view !== 'list');
-  el('calendarView').classList.toggle('hidden', state.view !== 'calendar');
+  elementById('listView').classList.toggle('hidden', state.view !== 'list');
+  elementById('calendarView').classList.toggle('hidden', state.view !== 'calendar');
   render();
 }
 
@@ -246,20 +297,23 @@ function setView(view, { focus = false, persist = true } = {}) {
 // Rendering
 // ---------------------------------------------------------------------------
 
+// Opening a con from a card or the calendar goes through the detail dialog.
 function openFromUi(id) {
   openCon(id);
 }
 
+// The three numbers in the hero: cons still to hold this year, cons on this
+// week, and how many countries appear in the data.
 function renderStats(data) {
   const locale = getLocale();
-  const number = new Intl.NumberFormat(locale);
+  const numberFormat = new Intl.NumberFormat(locale);
   const year = Number(today.slice(0, 4));
   const hold = data.cons.filter((con) => con.year === year && HOLD_SLUGS.includes(statusSlug(con.status))).length;
-  const week = weekLists(data.cons);
+  const weekCons = weekLists(data.cons);
   const countries = new Set(data.cons.map((con) => con.country).filter(Boolean)).size;
-  el('statHold').textContent = number.format(hold);
-  el('statWeek').textContent = number.format(week.ongoing.length + week.upcoming.length);
-  el('statCountries').textContent = number.format(countries);
+  elementById('statHold').textContent = numberFormat.format(hold);
+  elementById('statWeek').textContent = numberFormat.format(weekCons.ongoing.length + weekCons.upcoming.length);
+  elementById('statCountries').textContent = numberFormat.format(countries);
 }
 
 // Ongoing now, and starting within the next 7 days, worked out from the dates
@@ -281,38 +335,50 @@ function weekLists(cons) {
       upcoming.push(con);
     }
   }
-  ongoing.sort((a, b) => conSort(a, b));
-  upcoming.sort((a, b) => conSort(a, b));
+  ongoing.sort((first, second) => conSort(first, second));
+  upcoming.sort((first, second) => conSort(first, second));
   return { ongoing, upcoming };
 }
 
+// The "this week" cards: ongoing now, and starting in the next 7 days.
 function renderWeek(data) {
   const locale = getLocale();
   const { ongoing, upcoming } = weekLists(data.cons);
-  const fill = (list, cons) => {
+  const fillList = (list, cons) => {
     list.removeAttribute('aria-hidden');
     list.replaceChildren(...cons.map((con) => conCard(con, {
       today, locale, compact: true, withYear: true, onOpen: openFromUi,
     })));
   };
-  fill(el('weekOngoing'), ongoing);
-  fill(el('weekUpcoming'), upcoming);
-  el('weekOngoingTitle').classList.toggle('hidden', ongoing.length === 0);
-  el('weekUpcomingTitle').classList.toggle('hidden', upcoming.length === 0);
-  el('weekEmpty').classList.toggle('hidden', ongoing.length + upcoming.length > 0);
+  fillList(elementById('weekOngoing'), ongoing);
+  fillList(elementById('weekUpcoming'), upcoming);
+  elementById('weekOngoingTitle').classList.toggle('hidden', ongoing.length === 0);
+  elementById('weekUpcomingTitle').classList.toggle('hidden', upcoming.length === 0);
+  elementById('weekEmpty').classList.toggle('hidden', ongoing.length + upcoming.length > 0);
 }
 
-function renderEmpty(container, count) {
+// The "nothing found" box, with buttons to widen the search or clear filters.
+// A different message is used when the empty result is only because the reader
+// follows no cons yet.
+function renderEmpty(container) {
   const box = createElement('div', { class: 'empty-state glass-card' });
-  box.append(createElement('p', { text: t(state.followingOnly && count === 0 && !state.query ? 'browse.empty-following' : 'browse.empty') }));
+  let messageKey = 'browse.empty';
+  if (state.followingOnly && !state.query) {
+    messageKey = 'browse.empty-following';
+  }
+  box.append(createElement('p', { text: translate(messageKey) }));
   const row = createElement('div', { class: 'empty-actions' });
   if (state.year !== 'all') {
-    const all = createElement('button', { class: 'btn btn-small', type: 'button', text: t('browse.search-all-years') });
-    all.addEventListener('click', () => { state.year = 'all'; state.shown = PAGE_SIZE; render(); });
-    row.append(all);
+    const allYearsButton = createElement('button', { class: 'btn btn-small', type: 'button', text: translate('browse.search-all-years') });
+    allYearsButton.addEventListener('click', () => {
+      state.year = 'all';
+      state.shown = PAGE_SIZE;
+      render();
+    });
+    row.append(allYearsButton);
   }
   if (hasActiveFilters()) {
-    const clear = createElement('button', { class: 'btn btn-small btn-quiet', type: 'button', text: t('browse.clear') });
+    const clear = createElement('button', { class: 'btn btn-small btn-quiet', type: 'button', text: translate('browse.clear') });
     clear.addEventListener('click', clearFilters);
     row.append(clear);
   }
@@ -320,21 +386,23 @@ function renderEmpty(container, count) {
   container.replaceChildren(box);
 }
 
+// Draw the browse section: result count, country picker, and the list or the
+// calendar depending on the chosen view.
 function renderBrowse() {
   const data = getData();
   if (!data) {
     return;
   }
-  el('browseError').classList.add('hidden');
+  elementById('browseError').classList.add('hidden');
   const cons = filtered();
-  el('resultCount').textContent = t('browse.count', { count: cons.length });
+  elementById('resultCount').textContent = translate('browse.count', { count: cons.length });
   buildCountryOptions();
   syncToolbarState();
 
   if (state.view === 'list') {
-    const container = el('listView');
+    const container = elementById('listView');
     if (!cons.length) {
-      renderEmpty(container, cons.length);
+      renderEmpty(container);
     } else {
       renderList(container, cons, {
         today,
@@ -342,11 +410,12 @@ function renderBrowse() {
         order: listOrder(),
         onOpen: openFromUi,
         onMore: () => {
-          const before = state.shown;
+          // Focus the first newly shown card so keyboard users continue from there.
+          const previousCount = state.shown;
           state.shown += PAGE_SIZE;
           renderBrowse();
-          const cards = el('listView').querySelectorAll('.con-card .con-main');
-          const target = cards[before];
+          const cards = elementById('listView').querySelectorAll('.con-card .con-main');
+          const target = cards[previousCount];
           if (target) {
             target.focus();
           }
@@ -354,48 +423,68 @@ function renderBrowse() {
       });
     }
   } else {
-    renderCalendar(el('calendarView'), cons, { today, onOpen: openFromUi });
+    renderCalendar(elementById('calendarView'), cons, { today, onOpen: openFromUi });
   }
   syncFollowButtons();
 }
 
 const RELATIVE_UNITS = [['day', 86400], ['hour', 3600], ['minute', 60]];
 
+// A time like "2 hours ago" for an ISO timestamp, in the page language (English
+// if the browser cannot format that language). Empty text for a bad timestamp.
 function relativeTime(iso) {
   const when = new Date(iso);
   if (Number.isNaN(when.getTime())) {
     return '';
   }
   const seconds = Math.round((when.getTime() - Date.now()) / 1000);
-  let format;
+  let formatter;
   try {
-    format = new Intl.RelativeTimeFormat(getLocale(), { numeric: 'auto' });
+    formatter = new Intl.RelativeTimeFormat(getLocale(), { numeric: 'auto' });
   } catch {
-    format = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+    formatter = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
   }
   for (const [unit, size] of RELATIVE_UNITS) {
     if (Math.abs(seconds) >= size) {
-      return format.format(Math.round(seconds / size), unit);
+      return formatter.format(Math.round(seconds / size), unit);
     }
   }
-  return format.format(0, 'minute');
+  return formatter.format(0, 'minute');
 }
 
 // The status or the dates out of a change's before/after, whichever shape the
 // server stored.
 function changeStatus(value) {
-  const raw = value && typeof value === 'object' ? value.status : value;
-  return raw ? t(statusKey(raw)) : '';
+  let rawStatus = value;
+  if (value && typeof value === 'object') {
+    rawStatus = value.status;
+  }
+  if (!rawStatus) {
+    return '';
+  }
+  return translate(statusKey(rawStatus));
 }
 
+// The first of several field names that holds a value (the server has used both
+// camelCase and snake_case names), or null.
+function firstPresent(source, fieldNames) {
+  for (const fieldName of fieldNames) {
+    if (source[fieldName]) {
+      return source[fieldName];
+    }
+  }
+  return null;
+}
+
+// The dates text of a change's before or after, or '' when it holds no dates.
 function changeDates(value) {
   if (!value || typeof value !== 'object') {
     return '';
   }
   const con = {
-    start: value.start || value.start_date || null,
-    end: value.end || value.end_date || null,
-    dateText: value.dateText || value.date_text || null,
+    start: firstPresent(value, ['start', 'start_date']),
+    end: firstPresent(value, ['end', 'end_date']),
+    dateText: firstPresent(value, ['dateText', 'date_text']),
   };
   if (!con.start && !con.dateText) {
     return '';
@@ -403,27 +492,39 @@ function changeDates(value) {
   return formatRange(con, getLocale());
 }
 
+// One sentence describing a change from the recent updates feed.
 function describeChange(change) {
-  const name = change.name || '';
+  let name = '';
+  if (change.name) {
+    name = change.name;
+  }
   switch (change.kind) {
     case 'new':
-      return t('updates.new', { name });
+      return translate('updates.new', { name });
     case 'removed':
-      return t('updates.removed', { name });
+      return translate('updates.removed', { name });
     case 'status': {
       const from = changeStatus(change.before);
       const to = changeStatus(change.after);
-      return from && to
-        ? t('updates.status', { name, from, to })
-        : t('updates.status-to', { name, to: to || from });
+      if (from && to) {
+        return translate('updates.status', { name, from, to });
+      }
+      let onlyStatus = from;
+      if (to) {
+        onlyStatus = to;
+      }
+      return translate('updates.status-to', { name, to: onlyStatus });
     }
     case 'dates': {
       const from = changeDates(change.before);
       const to = changeDates(change.after);
       if (from && to) {
-        return t('updates.dates', { name, from, to });
+        return translate('updates.dates', { name, from, to });
       }
-      return to ? t('updates.dates-set', { name, to }) : t('updates.dates-cleared', { name });
+      if (to) {
+        return translate('updates.dates-set', { name, to });
+      }
+      return translate('updates.dates-cleared', { name });
     }
     default:
       return name;
@@ -432,34 +533,48 @@ function describeChange(change) {
 
 const CHANGE_ICONS = { new: 'star', status: 'info', dates: 'calendar', removed: 'trash' };
 
+// The recent updates list. A change links to its con's dialog when that con is
+// still in the data (a removed con has nothing to open).
 function renderUpdates(data) {
-  const list = el('updatesList');
-  const changes = data.changes || [];
+  const list = elementById('updatesList');
+  let changes = [];
+  if (data.changes) {
+    changes = data.changes;
+  }
   const known = new Set(data.cons.map((con) => con.id));
   const shown = changes.slice(0, state.updatesShown);
-  el('updatesEmpty').classList.toggle('hidden', changes.length > 0);
+  elementById('updatesEmpty').classList.toggle('hidden', changes.length > 0);
   list.classList.toggle('hidden', changes.length === 0);
-  el('updatesMoreRow').classList.toggle('hidden', changes.length <= state.updatesShown);
+  elementById('updatesMoreRow').classList.toggle('hidden', changes.length <= state.updatesShown);
   list.replaceChildren(...shown.map((change) => {
     const item = createElement('li', { class: `update-item kind-${change.kind}` });
     const mark = createElement('span', { class: 'icon update-mark', 'aria-hidden': 'true' });
-    mark.innerHTML = icon(CHANGE_ICONS[change.kind] || 'info');
+    let changeIconName = 'info';
+    if (CHANGE_ICONS[change.kind]) {
+      changeIconName = CHANGE_ICONS[change.kind];
+    }
+    mark.innerHTML = icon(changeIconName);
     const text = describeChange(change);
-    const when = createElement('time', { class: 'update-when', datetime: change.at || '', text: relativeTime(change.at) });
+    let timestamp = '';
+    if (change.at) {
+      timestamp = change.at;
+    }
+    const when = createElement('time', { class: 'update-when', datetime: timestamp, text: relativeTime(change.at) });
     const body = createElement('span', { class: 'update-text' });
     if (change.conId && known.has(change.conId) && change.kind !== 'removed') {
-      const open = createElement('a', {
+      const openLink = createElement('a', {
         class: 'update-open',
         href: `/con/${encodeURIComponent(change.conId)}`,
         text,
       });
-      open.addEventListener('click', (event) => {
+      // A plain click opens the dialog; modified clicks keep the browser's behaviour.
+      openLink.addEventListener('click', (event) => {
         if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
           event.preventDefault();
           openCon(change.conId);
         }
       });
-      body.append(open);
+      body.append(openLink);
     } else {
       body.textContent = text;
     }
@@ -468,10 +583,12 @@ function renderUpdates(data) {
   }));
 }
 
+// The footer: link to the sheet, when the data was last fetched, and the
+// offline or stale banner.
 function renderFooter(data) {
   const source = safeUrl(data.sheetUrl);
   if (source) {
-    el('dataSource').href = source;
+    elementById('dataSource').href = source;
   }
   if (data.fetchedAt) {
     const when = new Date(data.fetchedAt);
@@ -482,12 +599,16 @@ function renderFooter(data) {
       } catch {
         text = when.toLocaleString();
       }
-      el('lastUpdated').textContent = t('footer.updated', { time: text });
+      elementById('lastUpdated').textContent = translate('footer.updated', { time: text });
     }
   }
-  const banner = el('offlineBanner');
+  const banner = elementById('offlineBanner');
   if (data.offline || data.stale) {
-    el('offlineText').textContent = t(data.offline ? 'offline.banner' : 'footer.stale');
+    let bannerKey = 'footer.stale';
+    if (data.offline) {
+      bannerKey = 'offline.banner';
+    }
+    elementById('offlineText').textContent = translate(bannerKey);
     banner.classList.remove('hidden');
   } else {
     banner.classList.add('hidden');
@@ -499,13 +620,15 @@ function renderFooter(data) {
 // are some. (A feed of every con would be too big to be useful.)
 function syncFeedLink() {
   const ids = getFollows();
-  const link = el('calendarFeed');
+  const link = elementById('calendarFeed');
   link.classList.toggle('hidden', ids.length === 0);
   if (ids.length) {
     link.href = `/api/calendar.ics?ids=${ids.map(encodeURIComponent).join(',')}`;
   }
 }
 
+// Redraw every part of the page from the loaded data (after loading, a language
+// change or midnight passing).
 function renderAll() {
   const data = getData();
   if (!data) {
@@ -522,15 +645,17 @@ function renderAll() {
   refreshCon();
 }
 
+// Redraw only the part that depends on the filters.
 function render() {
   if (getData()) {
     renderBrowse();
   }
 }
 
+// Put every filter back to its default.
 function clearFilters() {
   state.query = '';
-  el('searchInput').value = '';
+  elementById('searchInput').value = '';
   state.year = 'upcoming';
   state.country = 'all';
   state.statuses.clear();
@@ -543,53 +668,68 @@ function clearFilters() {
 // Wiring
 // ---------------------------------------------------------------------------
 
+// The hero search box: typing filters after a short pause (so each key press does
+// not redraw the list), pressing Enter filters at once and scrolls to the results.
 function wireSearch() {
-  const input = el('searchInput');
-  const apply = () => {
+  const input = elementById('searchInput');
+  const applySearch = () => {
     state.query = input.value.trim();
     state.shown = PAGE_SIZE;
     render();
   };
   input.addEventListener('input', () => {
-    el('searchClear').classList.toggle('hidden', !input.value);
+    elementById('searchClear').classList.toggle('hidden', !input.value);
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(apply, SEARCH_DELAY);
+    searchTimer = setTimeout(applySearch, SEARCH_DELAY);
   });
-  el('searchForm').addEventListener('submit', (event) => {
+  elementById('searchForm').addEventListener('submit', (event) => {
     event.preventDefault();
     clearTimeout(searchTimer);
-    apply();
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    el('browse').scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+    applySearch();
+    let scrollBehavior = 'smooth';
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      scrollBehavior = 'auto';
+    }
+    elementById('browse').scrollIntoView({ behavior: scrollBehavior, block: 'start' });
   });
-  el('searchClear').addEventListener('click', () => {
+  elementById('searchClear').addEventListener('click', () => {
     input.value = '';
     clearTimeout(searchTimer);
-    apply();
+    applySearch();
     input.focus();
   });
 }
 
+// Connect the toolbar controls (country, year, status chips, following only,
+// clear, view tabs) and the "more updates" and retry buttons.
 function wireToolbar() {
-  countryPicker = createCountryPicker(el('countryPicker'), {
-    onChange: (value) => { state.country = value; state.shown = PAGE_SIZE; render(); },
+  countryPicker = createCountryPicker(elementById('countryPicker'), {
+    onChange: (value) => {
+      state.country = value;
+      state.shown = PAGE_SIZE;
+      render();
+    },
   });
 
-  el('yearSelect').addEventListener('change', (event) => {
+  elementById('yearSelect').addEventListener('change', (event) => {
     state.year = event.target.value;
     state.shown = PAGE_SIZE;
     // A specific year opens the calendar on its first month with something in it.
     if (/^\d{4}$/.test(state.year)) {
       const year = Number(state.year);
       const thisYear = Number(today.slice(0, 4));
-      setCalendarMonth(el('calendarView'), year === thisYear ? today.slice(0, 7) : `${year}-01`);
+      let calendarMonth = `${year}-01`;
+      if (year === thisYear) {
+        calendarMonth = today.slice(0, 7);
+      }
+      setCalendarMonth(elementById('calendarView'), calendarMonth);
     } else {
-      setCalendarMonth(el('calendarView'), today.slice(0, 7));
+      setCalendarMonth(elementById('calendarView'), today.slice(0, 7));
     }
     render();
   });
 
-  el('statusFilter').addEventListener('click', (event) => {
+  elementById('statusFilter').addEventListener('click', (event) => {
     const chip = event.target.closest('[data-status]');
     if (!chip) {
       return;
@@ -604,15 +744,15 @@ function wireToolbar() {
     render();
   });
 
-  el('followingOnly').addEventListener('click', () => {
+  elementById('followingOnly').addEventListener('click', () => {
     state.followingOnly = !state.followingOnly;
     state.shown = PAGE_SIZE;
     render();
   });
-  el('clearFilters').addEventListener('click', clearFilters);
+  elementById('clearFilters').addEventListener('click', clearFilters);
 
   // View tabs: click, plus arrow keys moving between the two.
-  const tabs = el('viewTabs');
+  const tabs = elementById('viewTabs');
   tabs.addEventListener('click', (event) => {
     const tab = event.target.closest('[role="tab"]');
     if (tab) {
@@ -624,11 +764,20 @@ function wireToolbar() {
       return;
     }
     event.preventDefault();
-    const next = state.view === 'list' ? 'calendar' : 'list';
-    setView(event.key === 'Home' ? 'list' : event.key === 'End' ? 'calendar' : next, { focus: true });
+    // Arrows switch to the other tab; Home and End pick the first and last.
+    let nextView = 'list';
+    if (state.view === 'list') {
+      nextView = 'calendar';
+    }
+    if (event.key === 'Home') {
+      nextView = 'list';
+    } else if (event.key === 'End') {
+      nextView = 'calendar';
+    }
+    setView(nextView, { focus: true });
   });
 
-  el('updatesMore').addEventListener('click', () => {
+  elementById('updatesMore').addEventListener('click', () => {
     state.updatesShown += UPDATES_STEP;
     const data = getData();
     if (data) {
@@ -636,13 +785,16 @@ function wireToolbar() {
     }
   });
 
-  el('retryBtn').addEventListener('click', () => load({ force: true }));
+  elementById('retryBtn').addEventListener('click', () => load({ force: true }));
 }
 
 // ---------------------------------------------------------------------------
 // Routing: /con/<id> opens the detail dialog
 // ---------------------------------------------------------------------------
 
+// Open or close the detail dialog to match the address. The id is checked
+// against the id format first, so a made-up address shows "not found" rather
+// than being passed on.
 function routeFromLocation() {
   const match = CON_PATH.exec(location.pathname);
   if (!match) {
@@ -658,27 +810,34 @@ function routeFromLocation() {
   } catch {
     id = '';
   }
-  openCon(CON_ID.test(id) ? id : '-', { push: false });
+  if (!CON_ID.test(id)) {
+    id = '-';
+  }
+  openCon(id, { push: false });
 }
 
 // ---------------------------------------------------------------------------
 // Loading
 // ---------------------------------------------------------------------------
 
+// Fetch the data. On failure show the error box and empty the week cards.
 async function load({ force = false } = {}) {
-  el('browseError').classList.add('hidden');
+  elementById('browseError').classList.add('hidden');
   try {
     await loadData({ force });
     loadFailed = false;
     lastLoad = Date.now();
   } catch {
     loadFailed = true;
-    el('listSkeleton')?.classList.add('hidden');
-    el('browseError').classList.remove('hidden');
-    for (const id of ['weekOngoing', 'weekUpcoming']) {
-      el(id).replaceChildren();
+    const skeleton = elementById('listSkeleton');
+    if (skeleton) {
+      skeleton.classList.add('hidden');
     }
-    el('weekEmpty').classList.remove('hidden');
+    elementById('browseError').classList.remove('hidden');
+    for (const id of ['weekOngoing', 'weekUpcoming']) {
+      elementById(id).replaceChildren();
+    }
+    elementById('weekEmpty').classList.remove('hidden');
   }
 }
 
@@ -709,18 +868,24 @@ function wireFreshness() {
 // Start
 // ---------------------------------------------------------------------------
 
+// The view to start in: the ?view= address parameter wins, then the choice
+// remembered on this device, then the list.
 function readInitialView() {
-  const wanted = new URLSearchParams(location.search).get('view');
+  const wanted = new URL(location.href).searchParams.get('view');
   if (wanted === 'calendar' || wanted === 'list') {
     return wanted;
   }
   try {
-    return localStorage.getItem(VIEW_KEY) === 'calendar' ? 'calendar' : 'list';
+    if (localStorage.getItem(VIEW_KEY) === 'calendar') {
+      return 'calendar';
+    }
+    return 'list';
   } catch {
     return 'list';
   }
 }
 
+// Start the page: shared shell, wiring, first view, then the data load.
 function start() {
   initTheme();
   hydrateIcons();
@@ -728,8 +893,8 @@ function start() {
   initThemeModal();
   initUpdateBar();
   initAlerts();
-  mountTourReplay(el('tourReplay'));
-  el('currentYear').textContent = String(new Date().getFullYear());
+  mountTourReplay(elementById('tourReplay'));
+  elementById('currentYear').textContent = String(new Date().getFullYear());
 
   wireSearch();
   wireToolbar();

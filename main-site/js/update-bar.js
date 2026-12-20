@@ -10,21 +10,21 @@
 // install in progress to finish, and only then sends skip-waiting to
 // registration.waiting as it is at that moment.
 
-import { t, onChange } from '../assets/i18n/i18n.js';
+import { translate, onChange } from '../assets/i18n/i18n.js';
 import { icon } from './icons.js';
 import { escapeHtml } from './ui.js';
 
-const SW_URL = '/sw.js';
+const SERVICE_WORKER_URL = '/sw.js';
 // How often coming back to the tab looks for a new sw.js. Phones keep a page
 // (and an installed app) open for days, and the browser only checks on its own
 // when a page is opened.
-const CHECK_EVERY_MS = 10 * 60 * 1000;
+const CHECK_EVERY_MILLISECONDS = 10 * 60 * 1000;
 // The longest Reload waits for a newer version to finish installing before
 // promoting what is already waiting.
-const INSTALL_WAIT_MS = 30 * 1000;
+const INSTALL_WAIT_MILLISECONDS = 30 * 1000;
 // If the page has not reloaded this long after skip-waiting is sent, reload
 // anyway, so the button is never a dead end.
-const RELOAD_FALLBACK_MS = 10 * 1000;
+const RELOAD_FALLBACK_MILLISECONDS = 10 * 1000;
 
 let registration = null;
 let reloading = false;
@@ -38,33 +38,55 @@ const watched = new WeakSet();
 // A worker is ready to take over: installed and waiting, with a page already
 // controlled (with no controller it is a first install, nothing to prompt).
 function updateReady() {
-  return Boolean(registration?.waiting && navigator.serviceWorker.controller);
+  if (!registration) {
+    return false;
+  }
+  const hasWaitingWorker = Boolean(registration.waiting);
+  const hasControlledPage = Boolean(navigator.serviceWorker.controller);
+  if (hasWaitingWorker && hasControlledPage) {
+    return true;
+  }
+  return false;
 }
 
+// Draws, updates or removes the update bar to match the current state:
+// hidden when nothing is waiting or the person said "Not now", otherwise
+// shown with Reload and Not now buttons (disabled while updating).
 function render() {
   const existing = document.querySelector('.update-notice');
 
   if (!updateReady() || (dismissed && !updating)) {
-    existing?.remove();
+    if (existing) {
+      existing.remove();
+    }
     return;
   }
 
-  const bar = existing ?? document.createElement('div');
+  let bar = existing;
+  if (!bar) {
+    bar = document.createElement('div');
+  }
   bar.className = 'update-notice';
   bar.setAttribute('role', 'status');
-  bar.setAttribute('aria-label', t('update.label'));
-  let label = escapeHtml(t('update.reload'));
+  bar.setAttribute('aria-label', translate('update.label'));
+  let label = escapeHtml(translate('update.reload'));
   if (updating) {
-    label = escapeHtml(t('update.updating'));
+    label = escapeHtml(translate('update.updating'));
+  }
+  let updateButtonState = '';
+  let laterButtonState = '';
+  if (updating) {
+    updateButtonState = 'disabled aria-busy="true"';
+    laterButtonState = 'disabled';
   }
   bar.innerHTML = `
     <div class="update-notice-inner">
-      <p>${escapeHtml(t('update.ready'))}</p>
-      <button type="button" class="btn btn-primary" data-sw-update ${updating ? 'disabled aria-busy="true"' : ''}>
+      <p>${escapeHtml(translate('update.ready'))}</p>
+      <button type="button" class="btn btn-primary" data-sw-update ${updateButtonState}>
         ${icon('refresh')}${label}
       </button>
-      <button type="button" class="btn btn-quiet" data-sw-later ${updating ? 'disabled' : ''}>
-        ${escapeHtml(t('update.later'))}
+      <button type="button" class="btn btn-quiet" data-sw-later ${laterButtonState}>
+        ${escapeHtml(translate('update.later'))}
       </button>
     </div>
   `;
@@ -80,13 +102,19 @@ function render() {
     // The official banner is permanent chrome and stays topmost; the notice
     // sits directly beneath it.
     const official = document.getElementById('officialBar');
-    if (official) official.insertAdjacentElement('afterend', bar);
-    else document.body.prepend(bar);
+    if (official) {
+      official.insertAdjacentElement('afterend', bar);
+    } else {
+      document.body.prepend(bar);
+    }
   }
 }
 
+// Reloads the page, but only ever once, however many events ask for it.
 function reloadOnce() {
-  if (reloading) return;
+  if (reloading) {
+    return;
+  }
   reloading = true;
   window.location.reload();
 }
@@ -95,7 +123,9 @@ function reloadOnce() {
 // its install (the bar appears), or a waiting one being replaced by a newer
 // one or activated from another tab (the bar follows).
 function watchWorker(worker) {
-  if (!worker || watched.has(worker)) return;
+  if (!worker || watched.has(worker)) {
+    return;
+  }
   watched.add(worker);
   worker.addEventListener('statechange', render);
 }
@@ -104,22 +134,33 @@ function watchWorker(worker) {
 // one is the newest there is.
 async function installSettled() {
   for (;;) {
-    const installing = registration?.installing;
-    if (!installing) return;
+    let installing = null;
+    if (registration) {
+      installing = registration.installing;
+    }
+    if (!installing) {
+      return;
+    }
     await new Promise((resolve) => {
-      const done = () => {
-        if (installing.state === 'installing') return;
-        installing.removeEventListener('statechange', done);
+      const checkIfDone = () => {
+        if (installing.state === 'installing') {
+          return;
+        }
+        installing.removeEventListener('statechange', checkIfDone);
         resolve();
       };
-      installing.addEventListener('statechange', done);
-      done();
+      installing.addEventListener('statechange', checkIfDone);
+      checkIfDone();
     });
   }
 }
 
+// The Reload button: promotes the newest waiting worker, then the page
+// reloads on controllerchange (or after a fallback timer, so it never hangs).
 async function applyUpdate() {
-  if (updating || !registration) return;
+  if (updating || !registration) {
+    return;
+  }
   updating = true;
   render();
 
@@ -128,34 +169,42 @@ async function applyUpdate() {
   // already waiting.
   const newest = registration
     .update()
-    .catch(() => {})
+    .catch(() => undefined)
     .then(installSettled)
-    .catch(() => {});
-  await Promise.race([newest, new Promise((resolve) => setTimeout(resolve, INSTALL_WAIT_MS))]);
+    .catch(() => undefined);
+  await Promise.race([newest, new Promise((resolve) => setTimeout(resolve, INSTALL_WAIT_MILLISECONDS))]);
 
   const worker = registration.waiting;
   if (worker) {
     // The only place anything asks for skipWaiting. The reload happens on
     // controllerchange, once the new worker is in control.
     worker.postMessage('skip-waiting');
-    setTimeout(reloadOnce, RELOAD_FALLBACK_MS);
+    setTimeout(reloadOnce, RELOAD_FALLBACK_MILLISECONDS);
   } else {
     // Nothing waiting any more: another tab already promoted it.
     reloadOnce();
   }
 }
 
-// Ask the server for a newer sw.js, at most once per CHECK_EVERY_MS.
+// Ask the server for a newer sw.js, at most once per CHECK_EVERY_MILLISECONDS.
 function checkForUpdate() {
-  if (!registration || updating) return;
+  if (!registration || updating) {
+    return;
+  }
   const now = Date.now();
-  if (now - lastCheck < CHECK_EVERY_MS) return;
+  if (now - lastCheck < CHECK_EVERY_MILLISECONDS) {
+    return;
+  }
   lastCheck = now;
-  registration.update().catch(() => {});
+  registration.update().catch(() => undefined);
 }
 
+// Starts following the registration: redraws on worker state changes and
+// looks for a new sw.js whenever the tab becomes visible again.
 function watchForUpdate() {
-  if (!registration) return;
+  if (!registration) {
+    return;
+  }
   lastCheck = Date.now();
 
   // An install the browser started when this page was opened (it checks
@@ -172,17 +221,23 @@ function watchForUpdate() {
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') checkForUpdate();
+    if (document.visibilityState === 'visible') {
+      checkForUpdate();
+    }
   });
 }
 
+// Registers the service worker. A browser without service worker support
+// simply skips this and the site works as a normal website.
 function registerWorker() {
-  if (!('serviceWorker' in navigator)) return;
+  if (!('serviceWorker' in navigator)) {
+    return;
+  }
 
   navigator.serviceWorker
-    .register(SW_URL)
-    .then((reg) => {
-      registration = reg;
+    .register(SERVICE_WORKER_URL)
+    .then((newRegistration) => {
+      registration = newRegistration;
       watchForUpdate();
     })
     .catch((cause) => {
@@ -193,11 +248,16 @@ function registerWorker() {
   navigator.serviceWorker.addEventListener('controllerchange', reloadOnce);
 }
 
+// Call once at start up: registers the worker and keeps the update bar in step
+// with the page language.
 export function initUpdateBar() {
   // The bar is written by script, so it is redrawn on a language change.
   onChange(render);
   // Register on load, so precaching does not compete with the page's own
   // first fetches.
-  if (document.readyState === 'complete') registerWorker();
-  else window.addEventListener('load', registerWorker, { once: true });
+  if (document.readyState === 'complete') {
+    registerWorker();
+  } else {
+    window.addEventListener('load', registerWorker, { once: true });
+  }
 }

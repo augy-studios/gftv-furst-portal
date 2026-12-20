@@ -4,6 +4,7 @@
 
 const SGT_OFFSET_MS = 8 * 3600 * 1000;
 
+// Today as YYYY-MM-DD in Singapore time.
 export function todayInSingapore(now = new Date()) {
   return new Date(now.getTime() + SGT_OFFSET_MS).toISOString().slice(0, 10);
 }
@@ -13,10 +14,21 @@ export function sgWeekday(now = new Date()) {
   return new Date(now.getTime() + SGT_OFFSET_MS).getUTCDay();
 }
 
+// Moves a YYYY-MM-DD date by a number of days (negative goes back).
 export function shiftDays(isoDate, days) {
   const [year, month, day] = String(isoDate).split('-').map(Number);
   const moved = new Date(Date.UTC(year, month - 1, day + days));
   return moved.toISOString().slice(0, 10);
+}
+
+// Returns the first value that is a non-empty text, or null when none is.
+function firstText(...candidates) {
+  for (const candidate of candidates) {
+    if (candidate) {
+      return candidate;
+    }
+  }
+  return null;
 }
 
 // A con's first and last day, from either a public Con (start/end) or a
@@ -25,12 +37,15 @@ export function conRange(con) {
   if (!con) {
     return null;
   }
-  const start = con.start || con.start_date || null;
-  const end = con.end || con.end_date || start;
+  const start = firstText(con.start, con.start_date);
   if (!start) {
     return null;
   }
-  return { start, end: end < start ? start : end };
+  let end = firstText(con.end, con.end_date);
+  if (!end || end < start) {
+    end = start;
+  }
+  return { start, end };
 }
 
 // True when any day of the con falls in fromIso..toIso, both inclusive.

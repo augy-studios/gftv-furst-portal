@@ -1,16 +1,18 @@
 // /api/telegram/link?device=:id
 //   POST    a one-time t.me deep link: tapping Start in the bot sends
 //           "/start <token>" to the webhook, which links that chat to this
-//           device. The token lives 10 minutes and works once.
+//           device. The token lives 10 minutes and works once. Answers
+//           { ok, url }.
 //   DELETE  unlink: the chat keeps working as a standalone chat with the
-//           prefs it had, and the device forgets it.
+//           prefs it had, and the device forgets it. Answers { ok }.
 //
 // The device must already exist (the site saves it with PUT /api/devices/:id
-// first). Rate limited per IP like the device routes. POST needs a JSON
-// content type (an empty {} body is fine), like every state-changing route.
+// first). Only the hash of the device id is stored, in the token and in KV.
+// Rate limited per IP like the device routes. POST needs a JSON content type
+// (an empty {} body is fine), like every state-changing route.
 
 import { ok, fail, route, guard, query, clientIp } from '../_lib/http.js';
-import { devices, chats, linkTokens, kvConfigured, rateLimited } from '../_lib/kv.js';
+import { devices, chats, linkTokens, deviceKey, keyValueStoreConfigured, rateLimited } from '../_lib/kv.js';
 import { isDeviceId, parsePrefs } from '../_lib/prefs.js';
 import { telegramConfigured, botUsername } from '../_lib/telegram.js';
 
@@ -20,38 +22,50 @@ export default route('telegram/link', async (request, response) => {
   if (guard(request, response, ['POST', 'DELETE'])) {
     return;
   }
-  if (!kvConfigured() || !telegramConfigured()) {
-    return fail(response, 503, 'telegram_unavailable');
+  if (!keyValueStoreConfigured() || !telegramConfigured()) {
+    fail(response, 503, 'telegram_unavailable');
+    return;
   }
   if (await rateLimited(clientIp(request), RATE_LIMIT_PER_MINUTE)) {
-    return fail(response, 429, 'rate_limited');
+    fail(response, 429, 'rate_limited');
+    return;
   }
-  const id = query(request, 'device');
-  if (!isDeviceId(id)) {
-    return fail(response, 400, 'bad_device');
+  const deviceId = query(request, 'device');
+  if (!isDeviceId(deviceId)) {
+    fail(response, 400, 'bad_device');
+    return;
   }
-  const device = await devices.get(id);
+  const key = deviceKey(deviceId);
+  const device = await devices.get(key);
   if (!device) {
-    return fail(response, 404, 'unknown_device');
+    fail(response, 404, 'unknown_device');
+    return;
   }
 
   if (request.method === 'POST') {
-    const token = await linkTokens.create(id);
-    return ok(response, { url: `https://t.me/${botUsername()}?start=${token}` });
+    const token = await linkTokens.create(key);
+    ok(response, { url: `https://t.me/${botUsername()}?start=${token}` });
+    return;
   }
-
-  if (device.telegram) {
-    const chat = await chats.get(String(device.telegram));
-    if (chat && chat.device === id) {
-      // Keep the settings the person had, so the bot does not go quiet.
-      chat.prefs = parsePrefs(device.prefs);
-      chat.device = null;
-      chat.updatedAt = new Date().toISOString();
-      await chats.set(String(device.telegram), chat);
-    }
-    device.telegram = null;
-    device.updatedAt = new Date().toISOString();
-    await devices.set(id, device);
-  }
-  return ok(response);
+  await unlinkChat(device, key);
+  ok(response);
 });
+
+// Releases the chat from the device. The chat keeps the settings the person
+// had, so the bot does not go quiet.
+async function unlinkChat(device, key) {
+  if (!device.telegram) {
+    return;
+  }
+  const chatId = String(device.telegram);
+  const chat = await chats.get(chatId);
+  if (chat && chat.device === key) {
+    chat.prefs = parsePrefs(device.prefs);
+    chat.device = null;
+    chat.updatedAt = new Date().toISOString();
+    await chats.set(chatId, chat);
+  }
+  device.telegram = null;
+  device.updatedAt = new Date().toISOString();
+  await devices.set(key, device);
+}

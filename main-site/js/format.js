@@ -6,10 +6,35 @@
 // everyone, whatever their device time zone is, so no helper here may let the
 // local zone shift a day.
 
-import { t } from '../assets/i18n/i18n.js';
+import { t as translate } from '../assets/i18n/i18n.js';
 
-const DAY_MS = 86400000;
+const MILLISECONDS_PER_DAY = 86400000;
 const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+// ---------------------------------------------------------------------------
+// Locales
+// ---------------------------------------------------------------------------
+
+// The one place that says which Intl locale each app language uses. English and
+// Chinese are the Singapore variants (day-month order, Singapore Chinese wording);
+// every date, month, weekday and country name in the app goes through intlLocale().
+const INTL_LOCALES = {
+  en: 'en-SG',
+  zh: 'zh-SG',
+  ms: 'ms-SG',
+  ta: 'ta-SG',
+  tl: 'fil-PH',
+  id: 'id-ID',
+};
+
+// The Intl locale for an app locale code. A code that is not one of ours is passed
+// on unchanged, so a full tag such as "fr-FR" still works.
+export function intlLocale(appLocale) {
+  if (Object.prototype.hasOwnProperty.call(INTL_LOCALES, appLocale)) {
+    return INTL_LOCALES[appLocale];
+  }
+  return appLocale;
+}
 
 // ---------------------------------------------------------------------------
 // Status
@@ -19,10 +44,18 @@ const STATUS_SLUGS = ['to-hold', 'completed', 'cancelled', 'deferred', 'closed',
 
 // "To Hold" -> "to-hold". Anything unknown becomes "other".
 export function statusSlug(status) {
-  const slug = String(status || '').trim().toLowerCase().replace(/\s+/g, '-');
-  return STATUS_SLUGS.includes(slug) ? slug : 'other';
+  let statusText = '';
+  if (status) {
+    statusText = String(status);
+  }
+  const slug = statusText.trim().toLowerCase().replace(/\s+/g, '-');
+  if (STATUS_SLUGS.includes(slug)) {
+    return slug;
+  }
+  return 'other';
 }
 
+// The i18n key for a status label, for example "status.to-hold".
 export function statusKey(status) {
   return `status.${statusSlug(status)}`;
 }
@@ -37,20 +70,28 @@ export function isCalledOff(con) {
 // Calendar days
 // ---------------------------------------------------------------------------
 
+// True for a text of the form YYYY-MM-DD.
 export function isIsoDay(value) {
   return typeof value === 'string' && ISO_DAY.test(value);
 }
 
 // A Date at midnight UTC for an ISO day, or null.
 export function parseDay(iso) {
-  const match = ISO_DAY.exec(iso || '');
+  if (typeof iso !== 'string') {
+    return null;
+  }
+  const match = ISO_DAY.exec(iso);
   if (!match) {
     return null;
   }
   const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
-  return Number.isNaN(date.getTime()) ? null : date;
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  return date;
 }
 
+// The ISO day (YYYY-MM-DD) of a UTC date.
 export function toIsoDay(date) {
   return date.toISOString().slice(0, 10);
 }
@@ -59,15 +100,19 @@ export function toIsoDay(date) {
 // is the number of days between them.
 export function dayNumber(iso) {
   const date = parseDay(iso);
-  return date ? Math.round(date.getTime() / DAY_MS) : null;
+  if (!date) {
+    return null;
+  }
+  return Math.round(date.getTime() / MILLISECONDS_PER_DAY);
 }
 
+// The ISO day that many days after (or before, when negative) the given one.
 export function addDays(iso, count) {
   const date = parseDay(iso);
   if (!date) {
     return iso;
   }
-  return toIsoDay(new Date(date.getTime() + count * DAY_MS));
+  return toIsoDay(new Date(date.getTime() + count * MILLISECONDS_PER_DAY));
 }
 
 // Today on this device's clock, as an ISO day.
@@ -80,23 +125,53 @@ export function localToday() {
 
 // The last day a con is on: its end, else its start, else null.
 export function lastDay(con) {
-  return con.end || con.start || null;
+  if (con.end) {
+    return con.end;
+  }
+  if (con.start) {
+    return con.start;
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------
 // Ranges and countdowns
 // ---------------------------------------------------------------------------
 
+// A formatter for "11 Dec" or "11 Dec 2026" in the given app locale. If the browser
+// does not know the locale it falls back to English rather than failing.
 function dayFormat(locale, withYear) {
   const options = { day: 'numeric', month: 'short', timeZone: 'UTC' };
   if (withYear) {
     options.year = 'numeric';
   }
   try {
-    return new Intl.DateTimeFormat(locale, options);
+    return new Intl.DateTimeFormat(intlLocale(locale), options);
   } catch {
-    return new Intl.DateTimeFormat('en', options);
+    return new Intl.DateTimeFormat('en-SG', options);
   }
+}
+
+// English ranges follow Singapore usage: "8 to 10 Oct 2027" within a month,
+// "30 Sep to 2 Oct 2027" across months, and both years in full across years.
+// With the year switched off, the year is simply left out.
+function englishRange(start, end, withYear) {
+  const dayOnly = new Intl.DateTimeFormat('en-SG', { day: 'numeric', timeZone: 'UTC' });
+  const dayAndMonth = new Intl.DateTimeFormat('en-SG', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const fullDay = new Intl.DateTimeFormat('en-SG', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const sameYear = start.getUTCFullYear() === end.getUTCFullYear();
+  if (!sameYear) {
+    return `${fullDay.format(start)} to ${fullDay.format(end)}`;
+  }
+  let tail = dayAndMonth.format(end);
+  if (withYear) {
+    tail = fullDay.format(end);
+  }
+  const sameMonth = start.getUTCMonth() === end.getUTCMonth();
+  if (sameMonth) {
+    return `${dayOnly.format(start)} to ${tail}`;
+  }
+  return `${dayAndMonth.format(start)} to ${tail}`;
 }
 
 // "11 to 13 Dec 2026", single day "11 Dec 2026", across months or years in full.
@@ -106,12 +181,21 @@ export function formatRange(con, locale, options = {}) {
   const withYear = options.year !== false;
   const start = parseDay(con.start);
   if (!start) {
-    return con.dateText || t('date.tba');
+    if (con.dateText) {
+      return con.dateText;
+    }
+    return translate('date.tba');
   }
-  const end = parseDay(con.end) || start;
+  let end = parseDay(con.end);
+  if (!end) {
+    end = start;
+  }
   const format = dayFormat(locale, withYear);
   if (end.getTime() === start.getTime() || end < start) {
     return format.format(start);
+  }
+  if (locale === 'en') {
+    return englishRange(start, end, withYear);
   }
   if (typeof format.formatRange === 'function') {
     try {
@@ -123,20 +207,20 @@ export function formatRange(con, locale, options = {}) {
   return `${format.format(start)} - ${format.format(end)}`;
 }
 
-// A single day, written out ("Friday, 11 December 2026").
+// A single day, written out ("Friday, 11 December 2026"). Any style other than
+// "long" gives the short form without the weekday ("11 Dec 2026").
 export function formatDay(iso, locale, style = 'long') {
   const date = parseDay(iso);
   if (!date) {
     return '';
   }
+  const options = { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' };
+  if (style === 'long') {
+    options.weekday = 'long';
+    options.month = 'long';
+  }
   try {
-    return new Intl.DateTimeFormat(locale, {
-      weekday: style === 'long' ? 'long' : undefined,
-      day: 'numeric',
-      month: style === 'long' ? 'long' : 'short',
-      year: 'numeric',
-      timeZone: 'UTC',
-    }).format(date);
+    return new Intl.DateTimeFormat(intlLocale(locale), options).format(date);
   } catch {
     return iso;
   }
@@ -149,7 +233,7 @@ export function formatMonth(key, locale) {
     return key;
   }
   try {
-    return new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date);
+    return new Intl.DateTimeFormat(intlLocale(locale), { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date);
   } catch {
     return key;
   }
@@ -164,7 +248,10 @@ export function relativeDays(con, todayIso) {
     return { kind: 'unknown', days: 0 };
   }
   const endDay = dayNumber(con.end);
-  const end = endDay === null || endDay < start ? start : endDay;
+  let end = endDay;
+  if (endDay === null || endDay < start) {
+    end = start;
+  }
   if (today < start) {
     return { kind: 'upcoming', days: start - today };
   }
@@ -182,19 +269,19 @@ export function countdownText(con, todayIso) {
   }
   const relative = relativeDays(con, todayIso);
   if (relative.kind === 'ongoing') {
-    return t('list.ongoing');
+    return translate('list.ongoing');
   }
   if (relative.kind === 'ended') {
-    return t('list.ended');
+    return translate('list.ended');
   }
   if (relative.kind === 'upcoming') {
     if (relative.days === 1) {
-      return t('list.tomorrow');
+      return translate('list.tomorrow');
     }
     if (relative.days >= 100) {
-      return t('list.in-months', { count: Math.round(relative.days / 30) });
+      return translate('list.in-months', { count: Math.round(relative.days / 30) });
     }
-    return t('list.in-days', { count: relative.days });
+    return translate('list.in-days', { count: relative.days });
   }
   return '';
 }
@@ -205,55 +292,77 @@ export function countdownText(con, todayIso) {
 
 const displayNames = new Map();
 
+// The country name for a two letter code, in the app locale ("my" -> "Malaysia").
+// Falls back to the upper case code when the browser cannot name it. The formatter
+// is kept per locale because building one is slow compared with using it.
 export function countryName(code, locale) {
   if (!code) {
     return '';
   }
-  const upper = String(code).toUpperCase();
+  const upperCode = String(code).toUpperCase();
   let names = displayNames.get(locale);
   if (names === undefined) {
     try {
-      names = new Intl.DisplayNames([locale], { type: 'region' });
+      names = new Intl.DisplayNames([intlLocale(locale)], { type: 'region' });
     } catch {
       names = null;
     }
     displayNames.set(locale, names);
   }
-  if (names) {
-    try {
-      return names.of(upper) || upper;
-    } catch {
-      return upper;
-    }
+  if (!names) {
+    return upperCode;
   }
-  return upper;
+  try {
+    const name = names.of(upperCode);
+    if (name) {
+      return name;
+    }
+    return upperCode;
+  } catch {
+    return upperCode;
+  }
 }
 
 // ---------------------------------------------------------------------------
 // Sorting and searching
 // ---------------------------------------------------------------------------
 
+// A con's start day, or an empty text when it has none.
+function startOrEmpty(con) {
+  if (con.start) {
+    return con.start;
+  }
+  return '';
+}
+
 // Earliest first, undated last; ties by name. direction -1 puts the latest first
 // (still undated last).
-export function conSort(a, b, direction = 1) {
-  const left = a.start || '';
-  const right = b.start || '';
-  if (left !== right) {
-    if (!left) {
+export function conSort(first, second, direction = 1) {
+  const firstStart = startOrEmpty(first);
+  const secondStart = startOrEmpty(second);
+  if (firstStart !== secondStart) {
+    if (!firstStart) {
       return 1;
     }
-    if (!right) {
+    if (!secondStart) {
       return -1;
     }
-    return left < right ? -direction : direction;
+    if (firstStart < secondStart) {
+      return -direction;
+    }
+    return direction;
   }
-  return String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base' });
+  return String(first.name).localeCompare(String(second.name), undefined, { sensitivity: 'base' });
 }
 
 // Lower case with accents stripped, so "Malaysia" finds "Malaysia" and "Pokemon"
 // finds "Pokémon".
 export function fold(text) {
-  return String(text || '')
+  let plainText = '';
+  if (text) {
+    plainText = String(text);
+  }
+  return plainText
     .normalize('NFD')
     .replace(/\p{M}+/gu, '')
     .toLowerCase()
@@ -281,7 +390,10 @@ export function safeUrl(value) {
   }
   try {
     const url = new URL(value);
-    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
+    if (url.protocol === 'http:' || url.protocol === 'https:') {
+      return url.href;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -289,5 +401,8 @@ export function safeUrl(value) {
 
 // A country code that is safe to put in a file path.
 export function safeCountry(code) {
-  return typeof code === 'string' && /^[a-z]{2}$/.test(code) ? code : null;
+  if (typeof code === 'string' && /^[a-z]{2}$/.test(code)) {
+    return code;
+  }
+  return null;
 }
