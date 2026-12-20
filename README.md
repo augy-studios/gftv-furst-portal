@@ -50,6 +50,7 @@ yesterday, and sends the notifications.
 | `migrations/` | SQL to run once in the Supabase SQL editor. Never edited after being run; changes go in a new numbered file. |
 | `docs/` | The GFTV specifications this site follows (theme, official bar, update bar, page tour, i18n, Telegram rich messages). |
 | `tools/make-icons.py` | Draws the app icon, favicon and Windows tiles. |
+| `SETUP.md` | What to enter in @BotFather for the bot's name, about text, description, picture, commands and settings. |
 
 ## Setup
 
@@ -196,6 +197,9 @@ Check: the answer is `{"ok":true,...}`, and Vercel, Cron Jobs, shows the job.
 
 FURST uses the existing FURST Telegram bot, now driven by a webhook on this
 site instead of the old Python program in `augy-studios/gftv-furstbot`.
+The bot's profile in Telegram (name, about text, description, picture,
+command menu and group settings) is set in @BotFather, as listed in
+[SETUP.md](SETUP.md).
 
 1. **Stop the old Python bot.** A Telegram bot delivers its updates to one
    place only. While `gftv-furstbot/telegram-bot` is still running somewhere,
@@ -302,7 +306,7 @@ takes one or more chats separated by commas:
 **How people subscribe.** From the site: the bell, then **Also send to
 Telegram**, opens the bot with a one-time code that links that chat to the
 browser's choices (the chat then follows whatever is chosen on the site).
-Or straight in the bot, with no site visit: `/week`, `/search`, `/follow`,
+Or straight in the bot, with no site visit: `/start`, `/week`, `/search`, `/follow`,
 `/unfollow`, `/following`, `/digest`, `/bilingual`, `/changes`, `/reminders`,
 `/new`, `/regions`, `/settings`, `/language`, `/unlink`, `/stop`, `/help`.
 Typing a con's name without a command searches for it.
