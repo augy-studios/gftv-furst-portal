@@ -1,61 +1,234 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" dir="ltr">
 
 <head>
-    <!-- Google tag (gtag.js) -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-FMCYFTFPEL"></script>
-    <script>
-        window.dataLayer = window.dataLayer || [];
-
-        function gtag() {
-            dataLayer.push(arguments);
-        }
-        gtag('js', new Date());
-
-        gtag('config', 'G-FMCYFTFPEL');
-    </script>
-    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9715826188316382"
-        crossorigin="anonymous"></script>
-
-    <link rel="manifest" href="/manifest.json" />
-
     <meta charset="utf-8">
-    <title>GFTV Furst | UwU Apps</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="A simple furstgftv app; view live furstgftv at a glance!">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title data-i18n="meta.title">GFTV FURST</title>
+    <meta name="description" content="Every furry convention worldwide, with dates, status and links, from GFTV FURST." data-i18n-attr="content:meta.description">
+    <meta name="robots" content="index">
+
+    <meta name="theme-color" content="#ffffff">
+    <script src="/js/prepaint.js"></script>
+
+    <link rel="preload" href="/assets/fonts/ProximaNova-Regular.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/css/app.css">
+    <link rel="stylesheet" href="/css/alerts.css">
+    <link rel="stylesheet" href="/css/tour.css">
+    <link rel="manifest" href="/manifest.json">
+    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="apple-touch-icon" href="/GFC-180.png">
 
     <meta property="og:type" content="website">
-    <meta property="og:title" content="GFTV Furst | UwU Apps" />
-    <meta property="og:site_name" content="UwU Apps" />
-    <meta property="og:description" content="A simple furstgftv app; view live furstgftv at a glance!" />
-
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Jua">
-    <link rel="stylesheet" href="/style.css">
-    <meta name="theme-color" content="#ccffcc" />
-
-    <!-- Embed Image -->
-    <link rel="apple-touch-icon" href="/GFC-main.png">
-    <link rel="icon" href="/favicon.ico">
-    <link rel="shortcut icon" href="/favicon.ico">
+    <meta property="og:title" content="GFTV FURST">
+    <meta property="og:site_name" content="GFTV FURST">
+    <meta property="og:description" content="Every furry convention worldwide, with dates, status and links, from GFTV FURST.">
+    <meta property="og:url" content="https://furst.globalfurry.tv/">
+    <link rel="canonical" href="https://furst.globalfurry.tv/">
+    <meta property="og:image" content="https://furst.globalfurry.tv/GFC-main.png">
     <meta name="twitter:card" content="summary">
-    <meta name="twitter:image:src" content="/GFC-main.png">
-    <meta property="og:image" content="/GFC-main.png" />
+    <meta name="twitter:title" content="GFTV FURST">
+    <meta name="twitter:description" content="Every furry convention worldwide, with dates, status and links, from GFTV FURST.">
+    <meta name="twitter:image" content="https://furst.globalfurry.tv/GFC-main.png">
 
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
-    <script defer="" src="https://use.fontawesome.com/releases/v6.5.2/js/all.js"></script>
+    <!-- Google tag (gtag.js), public pages only -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-FMCYFTFPEL"></script>
+    <script src="/js/analytics.js"></script>
+
+    <script type="module" src="/assets/i18n/boot.js"></script>
+    <script type="module" src="/js/app.js"></script>
 </head>
 
 <body>
-    GFTV Furst
+    <script src="/js/official-bar.js"></script>
 
-    <script src="/script.js"></script>
+    <a class="skip-link" href="#main" data-i18n="a11y.skip">Skip to content</a>
 
-    <script>
-        if ('serviceWorker' in navigator) {
-          navigator.serviceWorker.register('/sw.js');
-        }
-    </script>
-    
+    <header class="site-header">
+        <a class="brand" href="/">
+            <img src="/GFC-192.png" alt="" width="32" height="32">
+            <span data-i18n="site.name">GFTV FURST</span>
+        </a>
+        <div class="header-actions">
+            <div data-language-switcher></div>
+            <button class="icon-btn" type="button" id="alertsBtn" aria-label="Notifications" data-i18n-attr="aria-label:alerts.button" aria-haspopup="dialog" aria-controls="alertsModal">
+                <span data-icon="bell-off"></span>
+            </button>
+            <button class="icon-btn" type="button" id="themeBtn" aria-label="Theme" data-i18n-attr="aria-label:theme.title" aria-haspopup="dialog" aria-controls="themeModal">
+                <span data-icon="sun"></span>
+            </button>
+        </div>
+    </header>
+
+    <main id="main" tabindex="-1">
+        <section id="hero" class="hero" aria-labelledby="heroTitle">
+            <h1 id="heroTitle" data-i18n="hero.title">Every furry convention, in one place</h1>
+            <p class="lede" data-i18n="hero.lede">Dates, status and links for furcons worldwide, kept up to date by GFTV FURST.</p>
+
+            <form id="searchForm" class="hero-search" role="search" novalidate>
+                <label class="visually-hidden" for="searchInput" data-i18n="hero.search-label">Search furcons</label>
+                <div class="search-field">
+                    <span data-icon="search"></span>
+                    <input id="searchInput" name="q" type="search" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" placeholder="Search by name, region or country" data-i18n-attr="placeholder:hero.search-placeholder">
+                    <button class="icon-btn small hidden" type="button" id="searchClear" aria-label="Clear search" data-i18n-attr="aria-label:hero.search-clear">
+                        <span data-icon="close"></span>
+                    </button>
+                </div>
+            </form>
+
+            <ul class="hero-stats" id="heroStats" aria-live="polite">
+                <li class="stat-chip"><strong id="statHold">0</strong><span data-i18n="hero.stat-hold">to hold this year</span></li>
+                <li class="stat-chip"><strong id="statWeek">0</strong><span data-i18n="hero.stat-week">this week</span></li>
+                <li class="stat-chip"><strong id="statCountries">0</strong><span data-i18n="hero.stat-countries">countries</span></li>
+            </ul>
+        </section>
+
+        <section id="week" class="section" aria-labelledby="weekTitle">
+            <div class="section-head">
+                <h2 id="weekTitle" data-i18n="week.title">This week</h2>
+                <p class="muted" data-i18n="week.lede">On now, and starting in the next 7 days.</p>
+            </div>
+            <div id="weekBody" aria-live="polite">
+                <h3 class="week-sub hidden" id="weekOngoingTitle" data-i18n="week.ongoing">On now</h3>
+                <ul class="con-list week-list" id="weekOngoing">
+                    <li class="con-card glass-card skeleton delayed" aria-hidden="true"></li>
+                    <li class="con-card glass-card skeleton delayed" aria-hidden="true"></li>
+                </ul>
+                <h3 class="week-sub hidden" id="weekUpcomingTitle" data-i18n="week.upcoming">Coming up</h3>
+                <ul class="con-list week-list" id="weekUpcoming"></ul>
+                <p class="muted hidden" id="weekEmpty" data-i18n="week.empty">No furcons on now or starting in the next 7 days.</p>
+            </div>
+        </section>
+
+        <section id="browse" class="section" aria-labelledby="browseTitle">
+            <div class="section-head">
+                <h2 id="browseTitle" data-i18n="browse.title">Browse furcons</h2>
+            </div>
+
+            <div class="toolbar glass-card">
+                <div class="view-tabs" id="viewTabs" role="tablist" aria-label="View" data-i18n-attr="aria-label:browse.view">
+                    <button class="chip active" type="button" role="tab" id="tabList" data-view="list" aria-selected="true" aria-controls="listView"><span data-icon="list"></span><span data-i18n="browse.tab-list">List</span></button>
+                    <button class="chip" type="button" role="tab" id="tabCalendar" data-view="calendar" aria-selected="false" tabindex="-1" aria-controls="calendarView"><span data-icon="calendar"></span><span data-i18n="browse.tab-calendar">Calendar</span></button>
+                </div>
+
+                <div class="toolbar-fields">
+                    <div class="tool-field">
+                        <label for="yearSelect" data-i18n="browse.year">Year</label>
+                        <div class="select-wrap">
+                            <select class="select" id="yearSelect"></select>
+                            <span data-icon="chevron-down"></span>
+                        </div>
+                    </div>
+                    <div class="tool-field">
+                        <span id="countryLabel" class="tool-label" data-i18n="browse.country">Country</span>
+                        <div class="picker" id="countryPicker"></div>
+                    </div>
+                </div>
+
+                <div class="tool-field">
+                    <span id="statusLabel" class="tool-label" data-i18n="browse.status">Status</span>
+                    <div class="chips" id="statusFilter" role="group" aria-labelledby="statusLabel"></div>
+                </div>
+
+                <div class="toolbar-foot">
+                    <button class="chip" type="button" id="followingOnly" aria-pressed="false"><span data-icon="star"></span><span data-i18n="browse.following-only">Following only</span></button>
+                    <button class="btn btn-quiet btn-small hidden" type="button" id="clearFilters" data-i18n="browse.clear">Clear filters</button>
+                    <p class="result-count" id="resultCount" role="status" aria-live="polite"></p>
+                </div>
+            </div>
+
+            <div id="listView" class="browse-view" role="tabpanel" aria-labelledby="tabList">
+                <ul class="con-list" aria-hidden="true" id="listSkeleton">
+                    <li class="con-card glass-card skeleton delayed"></li>
+                    <li class="con-card glass-card skeleton delayed"></li>
+                    <li class="con-card glass-card skeleton delayed"></li>
+                </ul>
+            </div>
+            <div id="calendarView" class="browse-view hidden" role="tabpanel" aria-labelledby="tabCalendar"></div>
+            <div id="browseError" class="callout danger hidden" role="alert">
+                <p data-i18n="browse.error">The furcon list could not be loaded.</p>
+                <button class="btn btn-small u-mt-05" type="button" id="retryBtn"><span data-icon="refresh"></span><span data-i18n="common.retry">Try again</span></button>
+            </div>
+        </section>
+
+        <section id="updates" class="section" aria-labelledby="updatesTitle">
+            <div class="section-head">
+                <h2 id="updatesTitle" data-i18n="updates.title">Recent updates</h2>
+                <p class="muted" data-i18n="updates.lede">New furcons and changes to status or dates from the last 45 days.</p>
+            </div>
+            <ul class="updates-list glass-card" id="updatesList" aria-live="polite"></ul>
+            <p class="muted hidden" id="updatesEmpty" data-i18n="updates.empty">No recent changes.</p>
+            <div class="show-more-row hidden" id="updatesMoreRow">
+                <button class="btn" type="button" id="updatesMore" data-i18n="updates.show-more">Show more updates</button>
+            </div>
+        </section>
+    </main>
+
+    <div class="offline-banner hidden" id="offlineBanner" role="status">
+        <span data-icon="wifi-off"></span>
+        <span id="offlineText"></span>
+    </div>
+
+    <footer class="site-footer">
+        <p class="footer-data">
+            <span data-i18n="footer.source">Data from</span>
+            <a id="dataSource" href="https://docs.google.com/spreadsheets/d/1RsV9ZaO-l7Vymgsb8PoLD1iRgQtRLGifir-0Hl23-VI/edit" target="_blank" rel="noopener noreferrer" data-i18n="footer.source-link">the GFTV FURST sheet</a>.
+            <span id="lastUpdated"></span>
+        </p>
+        <nav>
+            <a href="/privacy" data-i18n="footer.privacy">Privacy</a>
+            <a class="hidden" id="calendarFeed" href="/api/calendar.ics" data-i18n="footer.calendar-feed">Calendar feed of followed cons</a>
+            <span id="tourReplay"></span>
+        </nav>
+        <p>&copy; <span id="currentYear"></span> <span data-i18n="footer.by">Global Furry Television</span></p>
+    </footer>
+
+    <div class="modal-backdrop hidden" id="conModal">
+        <div class="modal glass-card wide con-modal" role="dialog" aria-modal="true" aria-labelledby="conTitle">
+            <div class="modal-head">
+                <h2 id="conTitle"></h2>
+                <button class="icon-btn small" type="button" data-close-modal="conModal" aria-label="Close" data-i18n-attr="aria-label:common.close">
+                    <span data-icon="close"></span>
+                </button>
+            </div>
+            <div id="conBody"></div>
+        </div>
+    </div>
+
+    <div class="modal-backdrop hidden" id="alertsModal">
+        <div class="modal glass-card wide" role="dialog" aria-modal="true" aria-labelledby="alertsModalTitle">
+            <div class="modal-head">
+                <h2 id="alertsModalTitle" data-i18n="home.alerts-title">Notifications</h2>
+                <button class="icon-btn small" type="button" data-close-modal="alertsModal" aria-label="Close" data-i18n-attr="aria-label:common.close">
+                    <span data-icon="close"></span>
+                </button>
+            </div>
+            <div id="alertsBody"></div>
+        </div>
+    </div>
+
+    <div class="modal-backdrop hidden" id="themeModal">
+        <div class="modal glass-card" role="dialog" aria-modal="true" aria-labelledby="themeModalTitle">
+            <div class="modal-head">
+                <h2 id="themeModalTitle" data-i18n="theme.title">Theme</h2>
+                <button class="icon-btn small" type="button" data-close-modal="themeModal" aria-label="Close" data-i18n-attr="aria-label:common.close">
+                    <span data-icon="close"></span>
+                </button>
+            </div>
+            <p class="modal-section-label" data-i18n="theme.mode-label">Mode</p>
+            <div class="mode-toggle" id="modeToggle">
+                <button class="mode-btn" type="button" data-mode="light" aria-pressed="false"><span data-icon="sun"></span><span data-i18n="theme.mode.light">Light</span></button>
+                <button class="mode-btn" type="button" data-mode="dark" aria-pressed="false"><span data-icon="moon"></span><span data-i18n="theme.mode.dark">Dark</span></button>
+                <button class="mode-btn mode-btn-wide" type="button" data-mode="time" aria-pressed="false"><span data-icon="clock"></span><span data-i18n="theme.mode.time">Time-based</span></button>
+            </div>
+            <p class="mode-note" id="modeNote" hidden></p>
+            <p class="modal-section-label" data-i18n="theme.color-label">Colour theme</p>
+            <div class="swatch-grid" id="swatchGrid"></div>
+        </div>
+    </div>
+
+    <div class="toast hidden" id="toast" role="status"></div>
 </body>
 
 </html>

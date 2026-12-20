@@ -1,0 +1,144 @@
+// Checks what the page (or the bot) sends before it is stored. Anything that
+// fails throws a ValidationError, which the route turns into a 400. The
+// subscription checks come from sg-psi's api/_push/validate.js.
+
+export class ValidationError extends Error {}
+
+function fail(message) {
+  throw new ValidationError(message);
+}
+
+export const LOCALES = ['en', 'zh', 'ms', 'ta', 'tl', 'id'];
+export const MAX_FOLLOWS = 200;
+export const MAX_REGIONS = 60;
+
+export const DEFAULT_PREFS = Object.freeze({
+  digest: true,
+  digestRegions: [],
+  follows: [],
+  changes: true,
+  reminders: true,
+  newCons: false,
+  newRegions: [],
+  digestBilingual: true,
+});
+
+const DEVICE_ID_RE = /^[A-Za-z0-9-]{8,64}$/;
+const CON_ID_RE = /^[0-9]{4}-[a-z0-9]{10}(-[a-z0-9]{1,8})?$/;
+const COUNTRY_RE = /^[a-z]{2}$/;
+
+// The server POSTs to whatever endpoint a subscription names, so only the
+// browsers' own push services are accepted. Otherwise anyone could point it at
+// an arbitrary URL.
+const PUSH_HOSTS = [
+  'fcm.googleapis.com', // Chrome, Edge on Android, Samsung Internet, Opera
+  '.push.services.mozilla.com', // Firefox
+  'web.push.apple.com', // Safari, and iOS home screen apps
+  '.notify.windows.com', // Edge on Windows
+];
+const B64URL_RE = /^[A-Za-z0-9_-]+=*$/;
+
+export function isDeviceId(id) {
+  return typeof id === 'string' && DEVICE_ID_RE.test(id);
+}
+
+export function isConId(id) {
+  return typeof id === 'string' && CON_ID_RE.test(id);
+}
+
+export function parseLocale(value) {
+  if (typeof value === 'string' && LOCALES.includes(value)) {
+    return value;
+  }
+  return 'en';
+}
+
+function parseBool(raw, name, fallback) {
+  if (raw === undefined) {
+    return fallback;
+  }
+  if (typeof raw !== 'boolean') {
+    fail(`${name} must be true or false`);
+  }
+  return raw;
+}
+
+function parseList(raw, name, { max, test }) {
+  if (raw === undefined) {
+    return [];
+  }
+  if (!Array.isArray(raw)) {
+    fail(`${name} must be a list`);
+  }
+  if (raw.length > max) {
+    fail(`${name} may hold at most ${max}`);
+  }
+  const out = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') {
+      fail(`${name} must hold text only`);
+    }
+    const value = item.trim().toLowerCase();
+    if (!test.test(value)) {
+      fail(`${name} holds a bad value`);
+    }
+    if (!out.includes(value)) {
+      out.push(value);
+    }
+  }
+  return out;
+}
+
+// raw is body.prefs. Missing fields take their defaults; unknown fields are
+// dropped; wrong types throw.
+export function parsePrefs(raw) {
+  if (raw === undefined || raw === null) {
+    return { ...DEFAULT_PREFS, digestRegions: [], follows: [], newRegions: [] };
+  }
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    fail('prefs must be an object');
+  }
+  return {
+    digest: parseBool(raw.digest, 'digest', DEFAULT_PREFS.digest),
+    digestRegions: parseList(raw.digestRegions, 'digestRegions', { max: MAX_REGIONS, test: COUNTRY_RE }),
+    follows: parseList(raw.follows, 'follows', { max: MAX_FOLLOWS, test: CON_ID_RE }),
+    changes: parseBool(raw.changes, 'changes', DEFAULT_PREFS.changes),
+    reminders: parseBool(raw.reminders, 'reminders', DEFAULT_PREFS.reminders),
+    newCons: parseBool(raw.newCons, 'newCons', DEFAULT_PREFS.newCons),
+    newRegions: parseList(raw.newRegions, 'newRegions', { max: MAX_REGIONS, test: COUNTRY_RE }),
+    digestBilingual: parseBool(raw.digestBilingual, 'digestBilingual', DEFAULT_PREFS.digestBilingual),
+  };
+}
+
+// A browser PushSubscription as JSON, or null (no push on this device).
+export function parseSubscription(raw) {
+  if (raw === null || raw === undefined) {
+    return null;
+  }
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    fail('subscription must be an object');
+  }
+  let url;
+  try {
+    url = new URL(raw.endpoint);
+  } catch {
+    fail('subscription.endpoint must be a URL');
+  }
+  if (url.protocol !== 'https:') {
+    fail('subscription.endpoint must be https');
+  }
+  const host = url.hostname;
+  const known = PUSH_HOSTS.some((allowed) => (allowed.startsWith('.') ? host.endsWith(allowed) : host === allowed));
+  if (!known) {
+    fail('subscription.endpoint is not a known push service');
+  }
+  const keys = raw.keys && typeof raw.keys === 'object' ? raw.keys : {};
+  const { p256dh, auth } = keys;
+  if (typeof p256dh !== 'string' || p256dh.length > 200 || !B64URL_RE.test(p256dh)) {
+    fail('bad subscription.keys.p256dh');
+  }
+  if (typeof auth !== 'string' || auth.length > 100 || !B64URL_RE.test(auth)) {
+    fail('bad subscription.keys.auth');
+  }
+  return { endpoint: url.href, keys: { p256dh, auth } };
+}

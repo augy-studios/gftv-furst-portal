@@ -1,0 +1,142 @@
+/* The notifications panel (#alertsModal): sections of rows with switches, region
+   pickers, Telegram link state. Tokens only; the shared .btn, .glass-card and modal
+   rules come from style.css. */
+
+.al-status {
+  min-height: 1.4em;
+  margin-bottom: 0.5rem;
+  font-size: 0.9375rem;
+  color: var(--text-muted);
+}
+.al-status[data-tone="bad"] { color: var(--danger); }
+.al-status[data-tone="good"] { color: var(--ok); }
+.al-status:empty { min-height: 0; margin: 0; }
+
+.al-section { padding: 0.75rem 0; border-top: 1px solid var(--border); }
+.al-section:first-of-type { border-top: 0; padding-top: 0; }
+.al-section h3 { margin: 0 0 0.35rem; font-size: 1rem; font-weight: 600; color: var(--brand-text); }
+
+.al-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+}
+.al-text { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.al-label { font-weight: 600; display: inline-flex; align-items: center; gap: 0.35rem; }
+.al-hint { font-size: 0.875rem; color: var(--text-muted); overflow-wrap: anywhere; }
+.al-note { margin: 0.25rem 0 0.5rem; font-size: 0.875rem; color: var(--text-muted); }
+.al-ok { display: inline-flex; color: var(--ok); }
+.al-ok svg { width: 16px; height: 16px; }
+
+.al-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.5rem 0; }
+
+/* The switch is a button with role="switch", so it announces on/off by itself. */
+.al-switch {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  cursor: pointer;
+}
+.al-track {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--border-strong);
+  transition: background-color var(--motion) ease;
+}
+.al-track::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  inset-inline-start: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--bg);
+  box-shadow: var(--shadow) 0 1px 3px;
+  transition: transform var(--motion) ease;
+}
+.al-switch[aria-checked="true"] .al-track { background: var(--brand-dark); }
+.al-switch[aria-checked="true"] .al-track::after { transform: translateX(18px); }
+[dir="rtl"] .al-switch[aria-checked="true"] .al-track::after { transform: translateX(-18px); }
+.al-switch:focus-visible { outline: 2px solid var(--focus-ring, var(--brand-dark)); outline-offset: 2px; }
+.al-switch:disabled { cursor: not-allowed; opacity: 0.55; }
+
+/* Region pickers: a disclosure with a search box and a scrolling checklist. */
+.al-regions {
+  margin: 0.25rem 0 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+.al-regions > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 600;
+  list-style: none;
+}
+.al-regions > summary::-webkit-details-marker { display: none; }
+.al-regions > summary:focus-visible { outline: 2px solid var(--focus-ring, var(--brand-dark)); outline-offset: -2px; }
+.al-reg-sum { font-weight: 400; font-size: 0.875rem; color: var(--text-muted); }
+.al-reg-body { padding: 0 0.75rem 0.75rem; }
+.al-reg-search {
+  width: 100%;
+  min-height: 40px;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+}
+.al-reg-search:focus-visible { outline: 2px solid var(--focus-ring, var(--brand-dark)); outline-offset: 1px; }
+.al-reg-actions { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin: 0.4rem 0; }
+.al-reg-list { max-height: 14rem; overflow-y: auto; border-top: 1px solid var(--border); }
+.al-region {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 40px;
+  padding: 0.2rem 0.25rem;
+  cursor: pointer;
+}
+.al-region[hidden] { display: none; }
+.al-region:hover { background: var(--surface-hover); }
+.al-region input { width: 18px; height: 18px; flex: none; accent-color: var(--brand-dark); }
+.al-flag { display: inline-flex; width: 24px; flex: none; }
+.al-flag img { width: 24px; height: auto; border-radius: 2px; }
+.al-reg-empty { padding: 0.5rem 0.25rem; font-size: 0.875rem; color: var(--text-muted); }
+
+/* Header bell: a dot when anything is on. */
+#alertsBtn { position: relative; }
+#alertsBtn.on::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  inset-inline-end: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+@media (max-width: 480px) {
+  .al-row { gap: 0.5rem; }
+  .al-reg-list { max-height: 11rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .al-track, .al-track::after { transition: none; }
+}

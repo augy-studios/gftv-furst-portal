@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title data-i18n="privacy.meta-title">Privacy | GFTV FURST</title>
+    <meta name="description" content="What GFTV FURST keeps, why, and for how long." data-i18n-attr="content:privacy.meta-description">
+    <meta name="robots" content="index">
+
+    <meta name="theme-color" content="#ffffff">
+    <script src="/js/prepaint.js"></script>
+
+    <link rel="preload" href="/assets/fonts/ProximaNova-Regular.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/css/app.css">
+    <link rel="manifest" href="/manifest.json">
+    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="apple-touch-icon" href="/GFC-180.png">
+
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Privacy | GFTV FURST">
+    <meta property="og:site_name" content="GFTV FURST">
+    <meta property="og:description" content="What GFTV FURST keeps, why, and for how long.">
+    <meta property="og:url" content="https://furst.globalfurry.tv/privacy">
+    <link rel="canonical" href="https://furst.globalfurry.tv/privacy">
+    <meta property="og:image" content="https://furst.globalfurry.tv/GFC-main.png">
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:image" content="https://furst.globalfurry.tv/GFC-main.png">
+
+    <!-- Google tag (gtag.js) -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-FMCYFTFPEL"></script>
+    <script src="/js/analytics.js"></script>
+
+    <script type="module" src="/assets/i18n/boot.js"></script>
+</head>
+
+<body>
+    <script src="/js/official-bar.js"></script>
+
+    <header class="site-header">
+        <a class="brand" href="/">
+            <img src="/GFC-192.png" alt="" width="32" height="32">
+            <span data-i18n="site.name">GFTV FURST</span>
+        </a>
+        <div class="header-actions">
+            <div data-language-switcher></div>
+            <button class="icon-btn" type="button" id="themeBtn" aria-label="Theme" aria-haspopup="dialog" aria-controls="themeModal">
+                <span data-icon="sun"></span>
+            </button>
+        </div>
+    </header>
+
+    <main class="center" id="main">
+        <article class="glass-card page-card prose">
+            <div class="page-head">
+                <h1 data-i18n="privacy.title">Privacy at FURST</h1>
+                <p data-i18n="privacy.lede">What GFTV FURST keeps, why, and for how long.</p>
+            </div>
+            <p data-i18n="privacy.gftv">GFTV FURST is a Global Furry Television (GFTV) service, so GFTV's Privacy Statement and Terms of Use apply to it. This notice adds only what is particular to FURST.</p>
+            <div class="actions inline">
+                <a class="btn btn-small" href="https://policy.globalfurry.tv/legal/privacy" target="_blank" rel="noopener"><span data-i18n="privacy.gftv-privacy">GFTV Privacy Statement</span></a>
+                <a class="btn btn-small" href="https://policy.globalfurry.tv/legal/terms" target="_blank" rel="noopener"><span data-i18n="privacy.gftv-terms">GFTV Terms of Use</span></a>
+            </div>
+
+            <h2 data-i18n="privacy.nothing-title">If you only browse</h2>
+            <p data-i18n="privacy.nothing-body">There are no accounts. Looking at furcons, searching, and following cons on this device keeps nothing on our servers. Your followed cons, theme and language stay in your browser.</p>
+
+            <h2 data-i18n="privacy.collect-title">What we keep if you turn on notifications</h2>
+            <ul>
+                <li data-i18n="privacy.collect-device">A random device id, made in your browser, that names your device to the server.</li>
+                <li data-i18n="privacy.collect-push">Your push subscription: the address your browser's push service gave this site, and the keys needed to send to it. It lets us send you a notification, and nothing else.</li>
+                <li data-i18n="privacy.collect-prefs">Your notification choices: the Monday digest and its regions, changes, reminders, new cons and their regions, and whether the Telegram digest is bilingual.</li>
+                <li data-i18n="privacy.collect-follows">The ids of the cons you follow, so we can tell you when one changes or is about to start.</li>
+                <li data-i18n="privacy.collect-locale">Your language, so a notification arrives in it.</li>
+                <li data-i18n="privacy.collect-telegram">If you link Telegram: your chat id and your Telegram name, given to the FURST bot when you press Start. Anyone who messages the bot directly also has a chat id and name kept, to reply to them.</li>
+            </ul>
+
+            <h2 data-i18n="privacy.not-title">What we do not keep</h2>
+            <ul>
+                <li data-i18n="privacy.not-accounts">No account, name, email address or password.</li>
+                <li data-i18n="privacy.not-location">No location and no timezone. Notifications go out at fixed times in Singapore time, and regions are only the countries you pick.</li>
+                <li data-i18n="privacy.not-ip">No IP address is stored. A connection is counted briefly to limit abuse, and then forgotten within a minute.</li>
+            </ul>
+
+            <h2 data-i18n="privacy.where-title">Where</h2>
+            <p data-i18n="privacy.where-body">In a Vercel KV (Redis) database in the Singapore region. Messages to your device go through your browser's push service, and Telegram messages through Telegram.</p>
+
+            <h2 data-i18n="privacy.keep-title">How long</h2>
+            <ul>
+                <li data-i18n="privacy.keep-until">Until you turn everything off in the notifications panel, which deletes your device record and unlinks Telegram. You can unlink Telegram alone at any time, or send /unlink to the bot.</li>
+                <li data-i18n="privacy.keep-dead">A push subscription your browser has dropped is removed automatically the first time sending to it fails.</li>
+            </ul>
+
+            <h2 data-i18n="privacy.analytics-title">Analytics</h2>
+            <p data-i18n="privacy.analytics-body">This site uses Google Analytics, which sets cookies and sends Google details of your visit, under Google's privacy policy.</p>
+
+            <h2 data-i18n="privacy.source-title">Where the furcon data comes from</h2>
+            <p data-i18n="privacy.source-body">The list of furcons comes from the GFTV FURST sheet kept by Global Furry Television, copied here once a day. Furcons are events, not people, and the list holds no personal data.</p>
+
+            <h2 data-i18n="privacy.contact-title">Questions</h2>
+            <p data-i18n="privacy.contact-body">For questions about FURST and your data, or to ask what is kept about you, write to:</p>
+            <p><a class="text-link" href="mailto:hello@globalfurry.tv">hello@globalfurry.tv</a></p>
+            <p data-i18n="privacy.contact-gftv">GFTV can also be reached through its official platforms and channels, as its Privacy Statement says.</p>
+
+            <p class="muted small" data-i18n="privacy.updated">Last updated December 2026.</p>
+        </article>
+    </main>
+
+    <footer class="site-footer">
+        <nav>
+            <a href="/" data-i18n="privacy.footer-home">FURST</a>
+            <a href="/privacy" data-i18n="privacy.footer-privacy">Privacy</a>
+            <a href="https://policy.globalfurry.tv/legal/terms" target="_blank" rel="noopener" data-i18n="privacy.gftv-terms">GFTV Terms of Use</a>
+        </nav>
+        <span data-i18n="privacy.footer-by">by Global Furry Television</span> &copy; 2014-<span id="currentYear"></span>.
+        <span data-i18n="privacy.footer-rights">All rights reserved.</span>
+    </footer>
+
+    <div class="modal-backdrop hidden" id="themeModal">
+        <div class="modal glass-card" role="dialog" aria-modal="true" aria-labelledby="themeModalTitle">
+            <div class="modal-head">
+                <h2 id="themeModalTitle" data-i18n="theme.title">Theme</h2>
+                <button class="icon-btn small" type="button" data-close-modal="themeModal" aria-label="Close" data-i18n-attr="aria-label:common.close">
+                    <span data-icon="close"></span>
+                </button>
+            </div>
+            <p class="modal-section-label" data-i18n="theme.mode-label">Mode</p>
+            <div class="mode-toggle" id="modeToggle">
+                <button class="mode-btn" type="button" data-mode="light" aria-pressed="false"><span data-icon="sun"></span><span data-i18n="theme.mode.light">Light</span></button>
+                <button class="mode-btn" type="button" data-mode="dark" aria-pressed="false"><span data-icon="moon"></span><span data-i18n="theme.mode.dark">Dark</span></button>
+                <button class="mode-btn mode-btn-wide" type="button" data-mode="time" aria-pressed="false"><span data-icon="clock"></span><span data-i18n="theme.mode.time">Time-based</span></button>
+            </div>
+            <p class="mode-note" id="modeNote" hidden></p>
+            <p class="modal-section-label" data-i18n="theme.color-label">Colour theme</p>
+            <div class="swatch-grid" id="swatchGrid"></div>
+        </div>
+    </div>
+
+    <script type="module" src="/js/privacy.js"></script>
+</body>
+
+</html>

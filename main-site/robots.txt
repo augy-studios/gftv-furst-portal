@@ -1,5 +1,8 @@
 # www.robotstxt.org/
 
-# Allow crawling of all content, including search engine robots
+# Allow crawling of the public pages. The API is data for the site itself.
 User-agent: *
 Allow: /
+Disallow: /api/
+
+Sitemap: https://furst.globalfurry.tv/sitemap.xml

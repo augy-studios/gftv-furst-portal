@@ -1,44 +1,52 @@
 {
-    "name": "GFTV Furst by UwU Apps",
-    "short_name": "GFTV Furst",
-    "description": "A simple furstgftv app; view live furstgftv at a glance!",
-    "icons": [{
-            "src": "GFC-192.png",
-            "type": "image/png",
-            "sizes": "192x192"
-        },
-        {
-            "src": "GFC-512.png",
-            "type": "image/png",
-            "sizes": "512x512"
-        }
-    ],
-    "screenshots": [{
-            "src": "/images/screenshot_1.png",
-            "type": "image/png",
-            "sizes": "1080x2340",
-            "form_factor": "narrow"
-        },
-        {
-            "src": "/images/screenshot_2.png",
-            "type": "image/png",
-            "sizes": "1920x1080",
-            "form_factor": "wide"
-        }
-    ],
-    "start_url": "/",
-    "theme_color": "#cfc",
-    "background_color": "#cfc",
-    "display": "standalone",
-    "display_override": ["fullscreen", "minimal-ui", "window-controls-overlay"],
-    "orientation": "any",
-    "id": "furstgftv",
-    "dir": "ltr",
-    "scope": "/",
-    "lang": "en",
-    "categories": [
-        "entertainment",
-        "lifestyle",
-        "utilities"
-    ]
+  "name": "GFTV FURST",
+  "short_name": "FURST",
+  "description": "Every furry convention worldwide, with dates, status and links, from GFTV FURST.",
+  "id": "furstgftv",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "minimal-ui", "standalone"],
+  "orientation": "any",
+  "theme_color": "#ffffff",
+  "background_color": "#ffffff",
+  "dir": "ltr",
+  "lang": "en",
+  "categories": ["entertainment", "lifestyle", "utilities"],
+  "icons": [
+    { "src": "/GFC-192.png", "type": "image/png", "sizes": "192x192", "purpose": "any" },
+    { "src": "/GFC-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any" },
+    { "src": "/GFC-192.png", "type": "image/png", "sizes": "192x192", "purpose": "maskable" },
+    { "src": "/GFC-512.png", "type": "image/png", "sizes": "512x512", "purpose": "maskable" }
+  ],
+  "screenshots": [
+    {
+      "src": "/images/screenshot_1.png",
+      "type": "image/png",
+      "sizes": "1080x2340",
+      "form_factor": "narrow",
+      "label": "Furry conventions this week, with their status and dates"
+    },
+    {
+      "src": "/images/screenshot_2.png",
+      "type": "image/png",
+      "sizes": "1920x988",
+      "form_factor": "wide",
+      "label": "Browse every convention as a list or a calendar"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "This week",
+      "short_name": "This week",
+      "url": "/#week",
+      "icons": [{ "src": "/GFC-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Calendar",
+      "short_name": "Calendar",
+      "url": "/?view=calendar",
+      "icons": [{ "src": "/GFC-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
 }

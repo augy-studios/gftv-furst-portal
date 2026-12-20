@@ -1,0 +1,20 @@
+{
+  "name": "gftv-furst",
+  "version": "1.0.0",
+  "private": true,
+  "description": "GFTV FURST at furst.globalfurry.tv. Static frontend with no build step, plus Vercel serverless functions under api/.",
+  "type": "module",
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.0",
+    "web-push": "^3.6.7"
+  },
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.js\"",
+    "check-i18n": "node assets/i18n/check-keys.js",
+    "check-sw": "node scripts/check-sw.js",
+    "dev": "node scripts/dev-server.mjs"
+  }
+}

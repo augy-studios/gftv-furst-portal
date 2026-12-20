@@ -1,0 +1,71 @@
+/* Page tour (docs/page-tour-spec.md). The dim and chalk colours are fixed rather than
+   themed, so the tour reads the same over a light or a dark page; they are defined once
+   here as variables. */
+
+.tour {
+  --tour-dim: rgba(8, 14, 10, 0.86);
+  --tour-dim-solid: rgba(8, 14, 10, 0.92);
+  --tour-chalk: #f6f1e6;
+  --tour-ink: #1a221d;
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+}
+.tour-hole {
+  position: fixed;
+  border-radius: 18px;
+  box-shadow: 0 0 0 200vmax var(--tour-dim), 0 0 24px 8px rgba(255, 255, 255, 0.35);
+  transition: left 0.3s ease, top 0.3s ease, width 0.3s ease, height 0.3s ease;
+  pointer-events: none;
+}
+.tour-arrow { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.tour-line, .tour-head {
+  fill: none;
+  stroke: var(--tour-chalk);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Drawn in over its own length; the script sets --len. */
+.tour-line { stroke-dasharray: var(--len, 600); stroke-dashoffset: var(--len, 600); animation: tour-draw 0.6s ease forwards; }
+@keyframes tour-draw { to { stroke-dashoffset: 0; } }
+.tour-skip {
+  position: fixed;
+  top: max(16px, calc(env(safe-area-inset-top) + 12px));
+  inset-inline-start: 16px;
+  min-height: 44px;
+  padding: 8px 14px;
+  background: none;
+  border: 0;
+  color: var(--tour-chalk);
+  font: inherit;
+  font-size: 1.05rem;
+  cursor: pointer;
+}
+/* Placed by the script: left and top set on each step. */
+.tour-card { position: fixed; box-sizing: border-box; width: min(460px, calc(100vw - 24px)); color: var(--tour-chalk); }
+/* No room for an arrow: the card sits on its own backing, over the lit element. */
+.tour-card.solid { padding: 14px 16px; border-radius: 16px; background: var(--tour-dim-solid); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5); }
+.tour-text { margin: 0; font-size: 1.3rem; line-height: 1.35; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6); }
+.tour-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
+.tour-next {
+  min-height: 44px;
+  background: var(--tour-chalk);
+  color: var(--tour-ink);
+  border: 0;
+  border-radius: 999px;
+  padding: 10px 22px;
+  font: inherit;
+  cursor: pointer;
+}
+.tour-skip:focus-visible, .tour-next:focus-visible { outline: 3px solid var(--tour-chalk); outline-offset: 3px; }
+.tour-dots { display: flex; gap: 6px; }
+.tour-dots > span { width: 7px; height: 7px; border-radius: 999px; background: rgba(246, 241, 230, 0.4); transition: width 0.2s ease; }
+.tour-dots > .on { width: 20px; background: var(--tour-chalk); }
+body.touring { overflow: hidden; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tour-hole { transition: none; }
+  .tour-line { animation: none; stroke-dashoffset: 0; }
+  .tour-dots > span { transition: none; }
+}

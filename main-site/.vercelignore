@@ -1,0 +1,4 @@
+tests/
+scripts/
+README.md
+.env*
