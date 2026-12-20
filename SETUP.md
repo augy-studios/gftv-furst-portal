@@ -98,17 +98,16 @@ Under **Edit Bot** > **Bot Settings**:
 | Setting | Choose | Why |
 | --- | --- | --- |
 | **Inline Mode** (`/setinline`) | Off | The bot does not answer `@botname` queries in other chats. |
-| **Allow Groups?** (`/setjoingroups`) | **Disable** | The bot works in private chats. Groups only get an answer to `/chatid`. |
+| **Allow Groups?** (`/setjoingroups`) | **Enable** | Lets the bot be added to the staff group. In any group it only answers `/chatid` and ignores everything else; all other commands work in private chats. |
 | **Group Privacy** (`/setprivacy`) | **Enable** (the default) | In a group the bot then sees only commands meant for it, never the chat itself. |
 | **Payments**, **Domain**, **Web App**, **Business Mode** | Leave unset | FURST uses none of them. |
 | **Menu Button** | Leave as the commands list | The menu button then opens the command list above. |
 
 **Adding the bot to a staff group.** To get alerts in a staff group:
 
-1. `/setjoingroups` > **Enable** for a moment.
+1. Check that **Allow Groups?** is **Enabled** (see the table above).
 2. Add the bot to the group, and send `/chatid` there. The bot answers with
    the group's id, a negative number starting with `-100`.
-3. `/setjoingroups` > **Disable** again. The bot stays in that group.
 
 Put the number in `TELEGRAM_STAFF_CHAT_ID` in Vercel and redeploy.
 
