@@ -67,8 +67,8 @@ create table if not exists gftvfurst_changes (
   detected_at  timestamptz not null default now()
 );
 
-create index if not exists gftvfurst_changes_detected_idx on gftvfurst_changes (detected_at desc);
-create index if not exists gftvfurst_changes_con_idx on gftvfurst_changes (con_id);
+create index if not exists gftvfurst_changes_detected_at_index on gftvfurst_changes (detected_at desc);
+create index if not exists gftvfurst_changes_con_id_index on gftvfurst_changes (con_id);
 
 -- ---------------------------------------------------------------------------
 -- Settings
