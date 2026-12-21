@@ -119,7 +119,7 @@ redeploy so the functions pick them up.
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET` | The Telegram bot | For Telegram |
 | `TELEGRAM_CHANNEL_ID`, `TELEGRAM_CHANNEL_URL` | Posting the Monday message to the GFTV channel | Optional |
 | `TELEGRAM_STAFF_CHAT_ID` | Staff error alerts | Optional |
-| `FURST_PROMO_URL`, `FURST_SHEET_ID` | Overriding the promo link and the sheet link | Optional |
+| `FURST_PROMO_URL` | Overriding the promo link | Optional |
 
 `SUPABASE_URL` and `SUPABASE_SERVICE_KEY` come from Supabase, Project
 Settings, API. Use the same project as OneLink. The service role key bypasses

@@ -8,6 +8,8 @@
 // character (see CONTRACT.md). It is the one place with emoji and the double dash
 // separator, on purpose.
 
+import { cleanRegion, placeName, plainCountryName, shownCountryName } from './countries.js';
+
 export const SITE = 'https://furst.globalfurry.tv';
 export const DEFAULT_PROMO_URL = 'https://gftv.asia/furst';
 
@@ -133,17 +135,13 @@ function missingTranslator() {
   throw new Error('messages.js: pass { translate: tServer } from i18n-server.js');
 }
 
-// The country's name in a locale ("Brazil"), or '' when it cannot be named.
+// The country's name in a locale ("Brazil", "Taiwan*" with its asterisk), or
+// '' when it cannot be named.
 function countryName(code, locale) {
   if (!code) {
     return '';
   }
-  try {
-    const names = new Intl.DisplayNames([languageTagFor(locale)], { type: 'region' });
-    return textOr(names.of(String(code).toUpperCase()), '');
-  } catch {
-    return '';
-  }
+  return shownCountryName(code, languageTagFor(locale));
 }
 
 // Escape sheet text for Rich Markdown (the spec's set, plus "<").
@@ -192,12 +190,11 @@ function bilingualDateLine(con) {
 
 // "Brazil / 巴西"; the region alone when there is no country code.
 function bilingualRegionLine(con) {
-  const region = String(textOr(con.region, '')).trim();
   const chineseName = countryName(con.country, 'zh');
   if (!chineseName) {
-    return region;
+    return cleanRegion(con.region);
   }
-  const englishName = textOr(region, countryName(con.country, 'en'));
+  const englishName = placeName(con.region, con.country, plainCountryName(con.country, languageTagFor('en')));
   return `${englishName} / ${chineseName}`;
 }
 
@@ -238,7 +235,7 @@ export function digestLocale(cons, { locale = 'en', promoUrl = DEFAULT_PROMO_URL
   const dateFormat = new Intl.DateTimeFormat(languageTagFor(locale), { day: 'numeric', month: 'short', timeZone: 'UTC' });
   const blocks = cons.map((con) => {
     const date = dateFormat.format(new Date(`${dayOf(con.start_date)}T00:00:00Z`));
-    const region = textOr(countryName(con.country, locale), String(textOr(con.region, '')).trim());
+    const region = textOr(countryName(con.country, locale), cleanRegion(con.region));
     return [date, String(con.name), region].filter(Boolean);
   });
   const heading = [`# ${translate(locale, 'digest.tg.title')}`];

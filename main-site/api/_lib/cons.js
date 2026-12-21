@@ -7,11 +7,8 @@
 // read.
 
 import { database, TABLES } from './supabase.js';
-import { optionalEnv } from './env.js';
 import { shiftDays } from './dates.js';
 
-// Same default sheet as OneLink, so "view the sheet" points at the source.
-const DEFAULT_SHEET_ID = '1RsV9ZaO-l7Vymgsb8PoLD1iRgQtRLGifir-0Hl23-VI';
 export const SYNC_SETTING = 'furcons_sync';
 
 // The columns read from a con row. gone_at is not among them: rows that are
@@ -23,15 +20,6 @@ const PAGE_SIZE = 1000;
 const MAX_ROWS = 20_000;
 // The only keys of a change's before/after that the site shows.
 const CHANGE_DETAIL_KEYS = ['status', 'start', 'end', 'dateText'];
-
-// The public link to the source sheet.
-export function sheetUrl() {
-  let sheetId = optionalEnv('FURST_SHEET_ID', DEFAULT_SHEET_ID);
-  if (!/^[A-Za-z0-9_-]{20,80}$/.test(sheetId)) {
-    sheetId = DEFAULT_SHEET_ID;
-  }
-  return `https://docs.google.com/spreadsheets/d/${sheetId}/edit`;
-}
 
 // True when the text is one http(s) address and nothing else.
 export function isUrl(text) {

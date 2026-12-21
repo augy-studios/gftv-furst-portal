@@ -239,7 +239,6 @@ function furconsBody() {
     ok: true,
     fetchedAt: new Date().toISOString(),
     today,
-    sheetUrl: 'https://docs.google.com/spreadsheets/d/1RsV9ZaO-l7Vymgsb8PoLD1iRgQtRLGifir-0Hl23-VI/edit',
     cons,
     week,
     changes,

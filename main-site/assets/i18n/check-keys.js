@@ -27,6 +27,24 @@ function placeholderNames(text) {
   return names.sort().join(',');
 }
 
+// Placeholders only some locales have, by locale and key. The Chinese note 4
+// also gives GFTV's mainland China email, since the site can be opened there.
+const EXTRA_PLACEHOLDERS = {
+  'zh.json': { 'about.note-4': ['chinaEmail'] },
+};
+
+// The placeholder names of a locale's text, leaving out the extra ones that
+// EXTRA_PLACEHOLDERS allows for this locale and key.
+function expectedPlaceholderNames(fileName, key, text) {
+  const extraByKey = EXTRA_PLACEHOLDERS[fileName];
+  let extraNames = [];
+  if (extraByKey !== undefined && extraByKey[key] !== undefined) {
+    extraNames = extraByKey[key];
+  }
+  const names = [...String(text).matchAll(/\{(\w+)\}/g)].map((match) => match[1]);
+  return names.filter((name) => !extraNames.includes(name)).sort().join(',');
+}
+
 // A key without its plural suffix: "cons.count.one" becomes "cons.count".
 function baseKey(key) {
   return key.replace(PLURAL_SUFFIX, '');
@@ -96,8 +114,9 @@ for (const fileName of localeFiles) {
     if (englishText === undefined) {
       englishText = english[`${baseKey(key)}.other`];
     }
-    if (englishText !== undefined && placeholderNames(englishText) !== placeholderNames(value)) {
-      reportError(`placeholders differ in ${key}: en {${placeholderNames(englishText)}} vs {${placeholderNames(value)}}`);
+    const localeNames = expectedPlaceholderNames(fileName, key, value);
+    if (englishText !== undefined && placeholderNames(englishText) !== localeNames) {
+      reportError(`placeholders differ in ${key}: en {${placeholderNames(englishText)}} vs {${localeNames}}`);
     }
     if (english[key] === value) {
       reportNote(`same as English: ${key}`);

@@ -756,6 +756,9 @@ test('Supabase reads name their columns (no star) and /api/furcons sends only th
   assert.deepEqual(Object.keys(body.cons[0]).sort(), conFields);
   assert.deepEqual(Object.keys(body.changes[0]).sort(), ['after', 'at', 'before', 'conId', 'country', 'kind', 'name', 'year']);
   assert.deepEqual(Object.keys(body.changes[0].before).sort(), ['dateText', 'end', 'start', 'status']);
+  // The Google Sheet is GFTV's private working copy: the answer never points at it.
+  assert.deepEqual(Object.keys(body).sort(), ['changes', 'cons', 'fetchedAt', 'ok', 'stale', 'today', 'week']);
+  assert.equal(response.body.includes('docs.google'), false);
 });
 
 test('every registry locale code has an entry in locales', async () => {

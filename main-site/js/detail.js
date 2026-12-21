@@ -8,12 +8,12 @@ import { t as translate, getLocale } from '../assets/i18n/i18n.js';
 import { icon, iconNode } from './icons.js';
 import { openModal, closeModal, createElement, copyText, toast } from './ui.js';
 import {
-  statusSlug, formatRange, addDays, localToday, seriesKey, safeUrl, countryName, conSort,
+  statusSlug, formatRange, addDays, localToday, seriesKey, safeUrl, conSort,
 } from './format.js';
 import { getData } from './data.js';
 import { isFollowing } from './follows.js';
 import {
-  flagNode, statusBadge, countdownChip, linkButton, followAction, syncFollowButtons, whereText,
+  flagNode, statusBadge, countdownChip, linkButton, followAction, syncFollowButtons, whereText, whereNode,
 } from './list.js';
 
 const MODAL_ID = 'conModal';
@@ -103,16 +103,9 @@ export function buildIcs(con) {
     `DTEND;VALUE=DATE:${compact(addDays(end, 1))}`,
     `SUMMARY:${icsEscape(con.name)}`,
   ];
-  let country = '';
-  if (con.country) {
-    country = countryName(con.country, 'en');
-  }
-  // The country is left out when it only repeats the region text.
-  const placeParts = [con.region];
-  if (country !== con.region) {
-    placeParts.push(country);
-  }
-  const where = placeParts.filter(Boolean).join(', ');
+  // The region, plus the country when it does not only repeat the region,
+  // in English, with Taiwan's asterisk.
+  const where = whereText(con, 'en').replace(' \u00b7 ', ', ');
   if (where) {
     lines.push(`LOCATION:${icsEscape(where)}`);
   }
@@ -223,12 +216,11 @@ function renderBody(con) {
   }
 
   const facts = createElement('dl', { class: 'detail-facts' });
-  const where = whereText(con, locale);
-  let whereLabel = where;
-  if (!where) {
-    whereLabel = translate('con.unknown');
+  let whereLabel = whereNode(con, locale, true);
+  if (!whereText(con, locale)) {
+    whereLabel = createElement('span', { text: translate('con.unknown') });
   }
-  facts.append(...fact('con.where', [flagNode(con.country), createElement('span', { text: whereLabel })]));
+  facts.append(...fact('con.where', [flagNode(con.country), whereLabel]));
   facts.append(...fact('con.dates', [createElement('span', { text: formatRange(con, locale) })]));
   if (con.online) {
     facts.append(...fact('con.online', [createElement('span', { text: con.online })]));

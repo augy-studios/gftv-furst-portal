@@ -63,7 +63,6 @@ function shape(body) {
     changes,
     fetchedAt: valueOrFallback(body.fetchedAt, null),
     today: valueOrFallback(body.today, null),
-    sheetUrl: valueOrFallback(body.sheetUrl, null),
     stale: Boolean(body.stale),
   };
 }

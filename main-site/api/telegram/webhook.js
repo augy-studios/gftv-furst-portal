@@ -45,6 +45,7 @@ import { parsePrefs, parseLocale, isConId, LOCALES, MAX_FOLLOWS, MAX_REGIONS } f
 import { todayInSingapore } from '../_lib/dates.js';
 import { weekendCons, digestTelegram, formatDates, languageTagFor, isLive, compareByStart, DEFAULT_PROMO_URL } from '../_lib/messages.js';
 import { escapeMarkdown } from '../_lib/telegram.js';
+import { cleanRegion, shownCountryName } from '../_lib/countries.js';
 
 const SEARCH_LIMIT = 8;
 const FOLLOWING_LIMIT = 20;
@@ -176,13 +177,10 @@ export function searchCons(rows, text, today) {
 // One line of a list: "Name (2026)" and "11 Dec 2026, Singapore".
 function conLine(con, locale, translate) {
   const dates = formatDates(con.start_date, con.end_date, con.date_text, locale, translate);
-  let place = textOr(con.region, '');
+  let place = cleanRegion(con.region);
   if (con.country) {
-    try {
-      place = textOr(new Intl.DisplayNames([languageTagFor(locale)], { type: 'region' }).of(String(con.country).toUpperCase()), place);
-    } catch {
-      // keep the region as the sheet wrote it
-    }
+    // The region as the sheet wrote it stays when the country has no name.
+    place = textOr(shownCountryName(con.country, languageTagFor(locale)), place);
   }
   return { name: `${con.name} (${con.year})`, detail: [dates, place].filter(Boolean).join(', ') };
 }
@@ -637,14 +635,10 @@ async function handleToggleCallback(callbackQuery, value, dependencies) {
 }
 
 // The name of a country in the chat's language ("my" is "Malaysia" in
-// English), or the code in capitals when there is no name for it.
+// English, "tw" is "Taiwan*" with its asterisk), or the code in capitals when
+// there is no name for it.
 function countryName(code, locale) {
-  const upperCaseCode = String(code).toUpperCase();
-  try {
-    return textOr(new Intl.DisplayNames([languageTagFor(locale)], { type: 'region' }).of(upperCaseCode), upperCaseCode);
-  } catch {
-    return upperCaseCode;
-  }
+  return textOr(shownCountryName(code, languageTagFor(locale)), String(code).toUpperCase());
 }
 
 // Country names for a list of codes, joined the way the chat's language joins

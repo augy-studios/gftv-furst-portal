@@ -11,7 +11,8 @@ import { icon, iconNode, flag, linkPlatform } from './icons.js';
 import { createElement, toast } from './ui.js';
 import {
   statusSlug, statusKey, countdownText, relativeDays, formatRange, formatMonth, conSort,
-  countryName, localToday, safeUrl, safeCountry, fold, isCalledOff,
+  localToday, safeUrl, safeCountry, fold, isCalledOff,
+  placeParts, whereText, COUNTRY_ASTERISK, ASTERISK_NOTE_URL,
 } from './format.js';
 import { isFollowing, toggleFollow, FOLLOW_LIMIT } from './follows.js';
 import { pageCountFor, clampPage, pageRange, pageNumbersToShow } from './pages.js';
@@ -60,23 +61,33 @@ export function countdownChip(con, today) {
   return createElement('span', { class: `con-countdown is-${kind}`, text });
 }
 
-// The "where" line: region, plus the country when it adds something.
-export function whereText(con, locale) {
-  let region = '';
-  if (con.region) {
-    region = String(con.region).trim();
+// whereText lives in format.js; it is still offered from here, where the
+// spotlight and the detail dialog take their card pieces from.
+export { whereText };
+
+// The link that explains Taiwan's asterisk: "*", going to the About page's
+// note on it. Only for text that is not already inside a link or a button.
+export function asteriskLink() {
+  return createElement('a', {
+    class: 'asterisk-link',
+    href: ASTERISK_NOTE_URL,
+    'aria-label': translate('taiwan.asterisk-label'),
+    title: translate('taiwan.asterisk-label'),
+    text: COUNTRY_ASTERISK,
+  });
+}
+
+// The "where" line as a span. Taiwan's asterisk is a link to its note when
+// linkAsterisk is true, and plain text otherwise (inside a card's link).
+export function whereNode(con, locale, linkAsterisk) {
+  const parts = placeParts(con, locale);
+  const span = createElement('span', { text: parts.names.join(' \u00b7 ') });
+  if (parts.asterisk && linkAsterisk) {
+    span.append(asteriskLink());
+  } else if (parts.asterisk) {
+    span.append(COUNTRY_ASTERISK);
   }
-  let country = '';
-  if (con.country) {
-    country = countryName(con.country, locale);
-  }
-  if (region && country && fold(region) !== fold(country)) {
-    return `${region} \u00b7 ${country}`;
-  }
-  if (region) {
-    return region;
-  }
-  return country;
+  return span;
 }
 
 // The link button: platform icon and label, opens in a new tab.

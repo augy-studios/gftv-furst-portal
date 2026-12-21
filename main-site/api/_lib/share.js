@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import english from '../../assets/i18n/en.json' with { type: 'json' };
 import { database, TABLES } from './supabase.js';
 import { statusSlug } from './cons.js';
+import { shownCountryName } from './countries.js';
 import { siteUrl } from './env.js';
 import { guard, query } from './http.js';
 
@@ -25,7 +26,7 @@ const CON_ID = /^[0-9]{4}-[a-z0-9]{10}(-[a-z0-9]{1,8})?$/;
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const SITE_NAME = 'GFTV FURST';
 // Bump when the card's look changes, so every preview fetches the new card.
-const CARD_DESIGN = '1';
+const CARD_DESIGN = '2';
 export const CARD_WIDTH = 1200;
 export const CARD_HEIGHT = 630;
 export const SHARE_CACHE = 'public, max-age=0, s-maxage=600, stale-while-revalidate=86400';
@@ -112,22 +113,10 @@ export function englishDates(row) {
   return `${dayAndMonth.format(start)} to ${fullDay.format(end)}`;
 }
 
-// The English name of a two letter country code ("us" -> "United States"),
-// or '' when it cannot be named.
+// The English name of a two letter country code ("us" -> "United States",
+// "tw" -> "Taiwan*" with its asterisk), or '' when it cannot be named.
 export function englishCountry(code) {
-  const cleanCode = cleanText(code);
-  if (!/^[A-Za-z]{2}$/.test(cleanCode)) {
-    return '';
-  }
-  try {
-    const name = new Intl.DisplayNames(['en'], { type: 'region' }).of(cleanCode.toUpperCase());
-    if (name && name !== cleanCode.toUpperCase()) {
-      return name;
-    }
-  } catch {
-    // Not a code Intl knows.
-  }
-  return '';
+  return shownCountryName(cleanText(code), 'en');
 }
 
 // Where a con is: online, a named country, the sheet's region, or nothing.

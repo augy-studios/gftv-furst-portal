@@ -13,17 +13,19 @@ Telegram bot are in the [project README](../README.md).
 | `/con/<id>` | `index.html` with that con's link preview, served by `api/share.js` (rewrite in `vercel.json`); opens that con's details | `js/app.js`, `js/detail.js` |
 | `/?view=calendar` | `index.html`, opens on the calendar | `js/app.js`, `js/calendar.js` |
 | `/privacy` | `privacy.html` | `js/privacy.js` |
+| `/about` | `about.html`: GFTV's notes on FURST and the advisory on how it labels Taiwan (`#taiwan`) | `js/about.js` |
 | `/?q=<text>` | `index.html`, opens with that search filled in (the 404 page's search box sends it) | `js/app.js` |
 | any address that does not exist | `404.html`, served with status 404 by Vercel and by the dev server | `js/notfound.js` |
 
-All three pages share the same head, official bar, header, theme modal and
-footer. Change them on all of them together. Every address in `404.html`
+All four pages share the same head, official bar, header, theme modal and
+footer (with its About and Privacy links). Change them on all of them together. Every address in `404.html`
 starts with `/`, since it is served at whatever address was asked for. Its
 styles are the `.not-found` block in `css/app.css`.
 
 The home page, top to bottom: the hero on a solid colour band (a "Hello! 哈喽!"
 greeting with HelloSmile, search and the stat chips), the next furcon
-spotlight, the photo strip, This week, and Browse furcons. When there is
+spotlight, the photo strip, This week, Browse furcons, Recent updates and the
+About card (GFTV's first four notes, linking to `/about`). When there is
 nothing to show (no cons this week, no search results, nothing followed yet)
 HelloSmile says so with a friendly line. Home-only styles are in
 `css/home.css`; the spotlight and empty states are in `css/app.css`.
@@ -47,12 +49,13 @@ and `hellosmile-512.webp` are the HelloSmile mascot.
 | File | What it does |
 | --- | --- |
 | `app.js` | Entry point of the home page: filters, search, views, routing, wiring everything below. |
-| `privacy.js`, `notfound.js` | Entry points of the privacy page and the 404 page: the shared wiring only, plus the 404 page's search box, which goes to `/?q=<text>#browse`. |
+| `privacy.js`, `about.js`, `notfound.js` | Entry points of the privacy page, the About page and the 404 page: the shared wiring only, plus the 404 page's search box, which goes to `/?q=<text>#browse`. |
 | `spotlight.js` | The next furcon spotlight at the top of the page: picks the next con to start that is not called off, and shows a countdown ("Starts today", "in 3 days"). |
 | `photos.js` | The home photo strip: each photo shown once, drifting slowly onwards in an endless loop (photos that pass out of sight move round to the far end, with no copies), and wrapping round when swiped by hand either way; its Pause and Play button; holding on hover, focus, touch and off screen; standing still with reduced motion. |
 | `section-links.js` | Links to a part of the page (`#week`, `#browse`, Skip to content) scroll there without `#...` showing in the address bar. A notification link that arrives with `#week` or `#updates` still lands there (and again once the list has drawn, unless the visitor has scrolled by then), and the address is then tidied. |
 | `data.js` | Loads `/api/furcons`, keeps the last good copy in localStorage for offline use. |
-| `format.js` | Dates (Singapore conventions, `en-SG` and `zh-SG`), countdowns, status names, country names. |
+| `format.js` | Dates (Singapore conventions, `en-SG` and `zh-SG`), countdowns, status names, country names and the where line. Taiwan's shown name always has an asterisk (`countryName`: "Taiwan*", "台湾*"); `plainCountryName` is the name without it, for search and comparisons. |
+| `linked-text.js` | Translated text with links in its `{placeholders}` (`data-linked-text`, links marked `data-slot`), such as the About notes' email address. |
 | `list.js`, `calendar.js`, `detail.js` | The list view (20 cons a page, with Previous, page numbers and Next under it), the month calendar, and a con's details dialog (with `.ics` download and share). |
 | `pages.js` | Page arithmetic for the browse list: page count, which cons a page shows, which page numbers to draw. Pure, tested in `tests/pages.test.js`. |
 | `follows.js` | The cons this browser follows (localStorage, up to 200). |
@@ -89,6 +92,11 @@ The device id a browser sends is its private key: the server only ever stores
 a SHA-256 hash of it, and every device route reads or changes only the record
 for that key. No route lists or searches other devices or chats. Shared code
 lives in `api/_lib/`.
+
+Country names in server messages (share pages, preview cards, Telegram, the
+calendar feed) come from `api/_lib/countries.js`, which gives Taiwan its
+asterisk the same way `js/format.js` does in the browser. Nothing the site or
+the API sends links to or names the Google Sheet behind OneLink's table.
 
 Link previews: `api/_lib/share.js` builds the share page's meta tags and the
 English facts (dates, country, status); `api/_lib/og-card.js` draws the card in

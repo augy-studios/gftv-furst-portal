@@ -2,7 +2,7 @@
 // one cacheable answer. The browser never talks to Supabase.
 
 import { ok, route, guard, fail } from './_lib/http.js';
-import { loadConsCached, readOneLinkSync, toPublicCon, weekLists, syncEntryToCon, sheetUrl, loadRecentChanges } from './_lib/cons.js';
+import { loadConsCached, readOneLinkSync, toPublicCon, weekLists, syncEntryToCon, loadRecentChanges } from './_lib/cons.js';
 import { todayInSingapore } from './_lib/dates.js';
 
 // OneLink syncs at 02:00 SGT, so anything older than a day and a half means a
@@ -69,7 +69,6 @@ export default route('furcons', async (request, response) => {
   ok(response, {
     fetchedAt,
     today,
-    sheetUrl: sheetUrl(),
     cons: rows.map(toPublicCon),
     week,
     changes,

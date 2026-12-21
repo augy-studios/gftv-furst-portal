@@ -409,3 +409,14 @@ body { overflow-x: clip; }
   .photos-toggle { display: none; }
   .photo-card { transition: none; }
 }
+
+/* The About card near the foot of the home page: GFTV's first four notes and a
+   link to the About page. */
+.about-card { padding: 1.5rem 1.75rem; }
+.about-card h2 { font-size: 1.375rem; font-weight: 600; line-height: 1.25; }
+.about-card .about-notes { max-width: 46rem; }
+.about-card-actions { margin-top: 1rem; }
+
+@media (max-width: 480px) {
+  .about-card { padding: 1.25rem; }
+}

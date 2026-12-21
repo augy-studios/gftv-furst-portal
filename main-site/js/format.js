@@ -291,11 +291,46 @@ export function countdownText(con, todayIso) {
 // ---------------------------------------------------------------------------
 
 const displayNames = new Map();
+// The country codes whose name always carries an asterisk ("Taiwan*", "台湾*"),
+// for the reason the About page gives at ASTERISK_NOTE_URL. Only Taiwan. The
+// server does the same in api/_lib/countries.js.
+const ASTERISK_COUNTRIES = new Set(['tw']);
+export const COUNTRY_ASTERISK = '*';
+export const ASTERISK_NOTE_URL = '/about#taiwan';
+// Trailing marks the sheet adds to some region names, like the stars in "Taiwan**".
+const REGION_DECORATION = /[^\p{L}\p{N})]+$/u;
 
-// The country name for a two letter code, in the app locale ("my" -> "Malaysia").
-// Falls back to the upper case code when the browser cannot name it. The formatter
-// is kept per locale because building one is slow compared with using it.
+// True when a country's name is shown with the asterisk.
+export function hasCountryAsterisk(code) {
+  if (!code) {
+    return false;
+  }
+  return ASTERISK_COUNTRIES.has(String(code).trim().toLowerCase());
+}
+
+// A region name without the marks the sheet sometimes adds ("Taiwan**").
+export function cleanRegion(region) {
+  if (!region) {
+    return '';
+  }
+  return String(region).trim().replace(REGION_DECORATION, '').trim();
+}
+
+// The country name as it is shown: plainCountryName, with the asterisk for
+// Taiwan ("tw" -> "Taiwan*"). For text compared or sorted, use plainCountryName.
 export function countryName(code, locale) {
+  const name = plainCountryName(code, locale);
+  if (name && hasCountryAsterisk(code)) {
+    return `${name}${COUNTRY_ASTERISK}`;
+  }
+  return name;
+}
+
+// The country name for a two letter code, in the app locale ("my" -> "Malaysia"),
+// with no asterisk. Falls back to the upper case code when the browser cannot
+// name it. The formatter is kept per locale because building one is slow
+// compared with using it.
+export function plainCountryName(code, locale) {
   if (!code) {
     return '';
   }
@@ -321,6 +356,42 @@ export function countryName(code, locale) {
   } catch {
     return upperCode;
   }
+}
+
+// A con's place as { names, asterisk }: the region without the marks the
+// sheet adds ("Taiwan**" is "Taiwan"), plus the country's name when it says
+// something the region does not, and whether the last name is Taiwan's, which
+// carries an asterisk (see the About page). The names have no asterisk.
+export function placeParts(con, locale) {
+  const region = cleanRegion(con.region);
+  let country = '';
+  if (con.country) {
+    country = plainCountryName(con.country, locale);
+  }
+  const names = [];
+  if (region) {
+    names.push(region);
+  }
+  if (country && fold(region) !== fold(country)) {
+    names.push(country);
+  }
+  // The asterisk goes after the last name only when that name is Taiwan's.
+  let asterisk = false;
+  if (names.length > 0 && hasCountryAsterisk(con.country)) {
+    asterisk = fold(names[names.length - 1]) === fold(country);
+  }
+  return { names, asterisk };
+}
+
+// The "where" line as text: region, plus the country when it adds something,
+// with Taiwan's asterisk ("Taiwan*"; in Chinese "Taiwan \u00b7 台湾*").
+export function whereText(con, locale) {
+  const parts = placeParts(con, locale);
+  let text = parts.names.join(' \u00b7 ');
+  if (parts.asterisk) {
+    text = `${text}${COUNTRY_ASTERISK}`;
+  }
+  return text;
 }
 
 // ---------------------------------------------------------------------------

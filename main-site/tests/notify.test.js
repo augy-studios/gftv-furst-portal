@@ -646,3 +646,19 @@ test('collectRecipients: devices are identified by their hashed key', () => {
   assert.equal(list[0].deviceKey, hashedKey);
   assert.equal('deviceId' in list[0], false);
 });
+
+test('webhook: Taiwan is "Taiwan*" on the /regions buttons, in the toast and in search results', async () => {
+  const taiwanCon = { ...PATAS, id: '2026-taiwan0000', name: 'Infurnity', region: 'Taiwan**', country: 'tw' };
+  const { deps, sent } = fakeDeps([PATAS, taiwanCon]);
+  await handleUpdate(updateWithText('/regions'), deps);
+  assert.deepEqual(buttonTexts(sent.at(-1).extra.reply_markup), ['\u2713 All countries', 'Brazil', 'Taiwan*']);
+  await handleUpdate(tapButton('reg:tw'), deps);
+  assert.equal(sent.at(-2).text, 'Taiwan* added.');
+  assert.match(sent.at(-1).payload.text, /Digest countries: Taiwan\*\./);
+  // The asterisk is never part of what a search matches.
+  await handleUpdate(updateWithText('/search taiwan'), deps);
+  const found = sent.at(-1);
+  assert.match(found.rich.fallback, /Infurnity \(2026\)\n.*, Taiwan\*/);
+  assert.match(found.rich.markdown, /Taiwan\\\*/);
+  assert.equal(searchCons([taiwanCon], 'taiwan', '2026-12-07').length, 1);
+});

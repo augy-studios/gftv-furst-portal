@@ -7,6 +7,7 @@ import { loadConsCached, toPublicCon, statusSlug } from './_lib/cons.js';
 import { todayInSingapore, shiftDays } from './_lib/dates.js';
 import { tServer } from './_lib/i18n-server.js';
 import { isConId, parseLocale } from './_lib/prefs.js';
+import { placeName, plainCountryName } from './_lib/countries.js';
 
 const MAX_IDS = 200;
 const MAX_COUNTRIES = 60;
@@ -89,8 +90,10 @@ export function buildCalendar(cons, now = new Date(), locale = 'en') {
     lines.push(`DTSTART;VALUE=DATE:${compact(con.start)}`);
     lines.push(`DTEND;VALUE=DATE:${compact(shiftDays(end, 1))}`);
     lines.push(`SUMMARY:${escapeText(con.name)}`);
-    if (con.region) {
-      lines.push(`LOCATION:${escapeText(con.region)}`);
+    // The sheet's region, or the country's English name with Taiwan's asterisk.
+    const location = placeName(con.region, con.country, plainCountryName(con.country, 'en'));
+    if (location) {
+      lines.push(`LOCATION:${escapeText(location)}`);
     }
     lines.push(`DESCRIPTION:${escapeText(description.join('\n'))}`);
     if (con.link) {

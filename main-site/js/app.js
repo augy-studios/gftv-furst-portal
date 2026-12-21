@@ -19,8 +19,8 @@ import { initTour, mountTourReplay } from './tour.js';
 import { loadData, getData, onData } from './data.js';
 import { getFollows, onFollowsChange, isFollowing } from './follows.js';
 import {
-  statusSlug, statusKey, localToday, addDays, lastDay, dayNumber, conSort, countryName, fold, intlLocale,
-  isCalledOff, safeUrl, formatRange,
+  statusSlug, statusKey, localToday, addDays, lastDay, dayNumber, conSort, countryName, plainCountryName, fold, intlLocale,
+  isCalledOff, formatRange,
 } from './format.js';
 import {
   renderList, conCard, createCountryPicker, syncFollowButtons, DEFAULT_PAGE_SIZE,
@@ -32,6 +32,7 @@ import { initPhotoStrip } from './photos.js';
 import { initSearchSuggestions, acronymMatch } from './suggest.js';
 import { startBlobImages } from './blob-image.js';
 import { initSectionLinks, settleArrivalSection } from './section-links.js';
+import { initLinkedText } from './linked-text.js';
 
 const VIEW_KEY = 'gftv-furst.view';
 const SEARCH_DELAY = 150;
@@ -89,7 +90,8 @@ function haystack(con) {
   }
   const parts = [con.name, con.region];
   if (con.country) {
-    parts.push(countryName(con.country, locale), countryName(con.country, 'en'), con.country);
+    // Plain names, so the asterisk on Taiwan's name is never part of a match.
+    parts.push(plainCountryName(con.country, locale), plainCountryName(con.country, 'en'), con.country);
   }
   const text = fold(parts.filter(Boolean).join(' '));
   haystacks.set(con.id, { locale, text });
@@ -806,13 +808,8 @@ function renderUpdates(data) {
   }));
 }
 
-// The footer: link to the sheet, when the data was last fetched, and the
-// offline or stale banner.
+// The footer: when the data was last fetched, and the offline or stale banner.
 function renderFooter(data) {
-  const source = safeUrl(data.sheetUrl);
-  if (source) {
-    elementById('dataSource').href = source;
-  }
   if (data.fetchedAt) {
     const when = new Date(data.fetchedAt);
     if (!Number.isNaN(when.getTime())) {
@@ -1257,6 +1254,7 @@ function start() {
   initTheme();
   hydrateIcons();
   initPhotoStrip();
+  initLinkedText();
   initSectionLinks();
   wireModals();
   initThemeModal();

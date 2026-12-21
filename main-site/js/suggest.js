@@ -14,7 +14,7 @@
 // and text, never with markup strings that hold sheet text.
 
 import { t as translate, onChange } from '../assets/i18n/i18n.js';
-import { countryName, conSort, seriesKey, safeCountry } from './format.js';
+import { countryName, conSort, seriesKey, safeCountry, cleanRegion } from './format.js';
 import { icon, flag } from './icons.js';
 import { createElement } from './ui.js';
 
@@ -39,8 +39,6 @@ const SHORT_QUERY_SCRIPTS = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakan
 const COMBINING_MARKS = /\p{M}+/gu;
 const COMBINING_MARK = /^\p{M}$/u;
 const WORD_CHARACTER = /[\p{L}\p{N}]/u;
-// Trailing marks the sheet adds to some region names, like the stars in "Taiwan**".
-const REGION_DECORATION = /[^\p{L}\p{N})]+$/u;
 
 // ---------------------------------------------------------------------------
 // Folding and matching (no DOM)
@@ -331,13 +329,8 @@ export function acronymMatch(name, normalisedQuery) {
 // Sources and ranking (no DOM)
 // ---------------------------------------------------------------------------
 
-// A region name without the marks the sheet sometimes adds ("Taiwan**").
-export function cleanRegion(region) {
-  if (!region) {
-    return '';
-  }
-  return String(region).trim().replace(REGION_DECORATION, '').trim();
-}
+// cleanRegion lives in format.js; it is still offered from here for the tests.
+export { cleanRegion };
 
 // Counts cons per key, for the keys keyOf gives (an empty key is skipped).
 function countBy(cons, keyOf) {
@@ -356,14 +349,14 @@ function countBy(cons, keyOf) {
   return counts;
 }
 
-// Adds a name to a country's list of names unless the same name (folded) is
-// already there.
+// Adds a name to a country's list of names unless the same name (folded, and
+// without trailing marks such as Taiwan's asterisk) is already there.
 function addName(names, text, shown) {
   if (!text) {
     return;
   }
-  const folded = foldWithMap(text).folded;
-  if (names.some((name) => foldWithMap(name.text).folded === folded)) {
+  const folded = foldWithMap(cleanRegion(text)).folded;
+  if (names.some((name) => foldWithMap(cleanRegion(name.text)).folded === folded)) {
     return;
   }
   names.push({ text, shown });

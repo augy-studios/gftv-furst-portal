@@ -698,3 +698,36 @@ html { scroll-padding-top: 7rem; scroll-padding-bottom: 4rem; }
   .not-found-search-row { flex-direction: column; }
   .not-found-search-row .btn { justify-content: center; }
 }
+
+/* The About page (about.html) and the About card on the home page: GFTV's
+   numbered notes, and the advisory on how FURST labels Taiwan. */
+.about-notes {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 0.75rem;
+  padding-inline-start: 1.5rem;
+  list-style: decimal;
+  line-height: 1.55;
+}
+.about-notes li { padding-inline-start: 0.15rem; overflow-wrap: anywhere; }
+.about-notes li::marker { color: var(--brand-text); font-weight: 700; }
+.about-taiwan {
+  margin-top: 1.75rem;
+  padding-top: 0.25rem;
+  border-top: 1px solid var(--border);
+  /* Clear of the sticky header when /about#taiwan scrolls here. */
+  scroll-margin-top: 5rem;
+}
+
+/* Taiwan's asterisk as a link to the About page's advisory, where the name is
+   not already inside a link or button. A little room round it keeps it easy
+   to tap. */
+.asterisk-link {
+  display: inline-block;
+  padding-inline: 0.15em;
+  color: var(--brand-text);
+  font-weight: 700;
+  border-radius: var(--radius-sm);
+}
+.asterisk-link:link, .asterisk-link:visited { color: var(--brand-text); }
+.asterisk-link:hover { text-decoration: underline; }

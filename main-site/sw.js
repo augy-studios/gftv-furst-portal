@@ -24,7 +24,7 @@
 //   offline, the cached shell. /con/:id is the home page with a con open, so
 //   it falls back to '/'.
 
-const VERSION = '2026-12-21.21';
+const VERSION = '2026-12-21.22';
 const PREFIX = 'gftv-furst-';
 const CACHE = PREFIX + VERSION;
 const DATA_CACHE = 'furst-data-v1';
@@ -33,6 +33,7 @@ const FLAGS_CACHE = 'furst-flags-v1';
 const PRECACHE = [
   '/',
   '/privacy',
+  '/about',
   '/style.css',
   '/css/app.css',
   '/css/alerts.css',
@@ -81,6 +82,8 @@ const PRECACHE = [
   '/js/blob-image.js',
   '/js/suggest.js',
   '/js/privacy.js',
+  '/js/about.js',
+  '/js/linked-text.js',
   '/js/tour.js',
   '/js/app.js',
   '/js/list.js',
@@ -365,10 +368,10 @@ self.addEventListener('fetch', (event) => {
       fetch(request).catch(async () => {
         const cache = await caches.open(CACHE);
         // /con/:id is the home page with a con open, so any path that is not
-        // /privacy falls back to the home page.
+        // /privacy or /about falls back to the home page.
         let fallbackPage = '/';
-        if (pageName === '/privacy') {
-          fallbackPage = '/privacy';
+        if (pageName === '/privacy' || pageName === '/about') {
+          fallbackPage = pageName;
         }
         const cachedPage = await cache.match(fallbackPage);
         if (cachedPage) {
