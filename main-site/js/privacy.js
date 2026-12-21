@@ -9,6 +9,7 @@ import { icon, hydrateIcons } from './icons.js';
 import { openModal, wireModals } from './ui.js';
 import { initUpdateBar } from './update-bar.js';
 import { initSectionLinks } from './section-links.js';
+import { startBlobImages } from './blob-image.js';
 
 // 9 becomes "09:00".
 function formatHour(hourNumber) {
@@ -121,6 +122,7 @@ function wireTheme() {
   syncThemeModal();
 }
 
+startBlobImages();
 theme.initTheme();
 hydrateIcons();
 wireModals();

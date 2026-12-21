@@ -8,6 +8,7 @@
 //   /con/<id>     the share page, through the real handler (api/share.js)
 //   /api/og       the con's preview card, through the real handler (api/og.js)
 // Any other /api path answers 503 JSON, like a route that is not configured.
+// Any other address that is not a file answers 404 with 404.html, as Vercel does.
 // Share pages point their card at SITE_URL, which defaults to this server here.
 //
 // PORT defaults to 4173.
@@ -47,6 +48,7 @@ const TYPES = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.webp': 'image/webp',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
   '.xml': 'application/xml; charset=utf-8',
@@ -63,7 +65,7 @@ const TYPES = {
 // file cannot be read, so the dev server always sends some policy.
 function securityHeaders() {
   const fallback = {
-    'Content-Security-Policy': "default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self'; img-src 'self' data: https://*.googletagmanager.com https://*.google-analytics.com; connect-src 'self' https://*.google-analytics.com https://analytics.google.com https://*.googletagmanager.com; font-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+    'Content-Security-Policy': "default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self'; img-src 'self' data: blob: https://*.googletagmanager.com https://*.google-analytics.com; connect-src 'self' https://*.google-analytics.com https://analytics.google.com https://*.googletagmanager.com; font-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
   };
   try {
     const config = JSON.parse(readFileSync(path.join(root, 'vercel.json'), 'utf8'));

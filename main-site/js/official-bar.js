@@ -7,8 +7,8 @@
 // The copy carries data-i18n keys and English as initial content, so the
 // i18n runtime translates it on its first pass like any other markup.
 //
-// The flag image uses a real src (not data-src): nothing hydrates a data-src,
-// and a real src paints on every page with no script help.
+// The flag image gives its address as data-src, not src: each page's script
+// shows it from a blob: URL (js/blob-image.js), like every image on the site.
 (function () {
   // The two things a site has to know about officialness live together.
   var OFFICIAL_DOMAINS = ["globalfurry.tv", "gftv.asia"];
@@ -22,7 +22,7 @@
   var html =
     '<aside class="gov-bar" id="officialBar" aria-label="An official GFTV website" data-i18n-attr="aria-label:official.line-short">' +
       '<div class="gov-bar-inner">' +
-        '<img class="gov-bar-mark" src="/gftv-flag.png" alt="" width="24" height="16">' +
+        '<img class="gov-bar-mark" data-src="/gftv-flag.png" alt="" width="24" height="16">' +
         '<p class="gov-bar-line">' +
           '<span class="gov-bar-line-long" data-i18n="official.line">An official Global Furry Television website</span>' +
           '<span class="gov-bar-line-short" data-i18n="official.line-short">An official GFTV website</span>' +

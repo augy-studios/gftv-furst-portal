@@ -13,9 +13,13 @@ Telegram bot are in the [project README](../README.md).
 | `/con/<id>` | `index.html` with that con's link preview, served by `api/share.js` (rewrite in `vercel.json`); opens that con's details | `js/app.js`, `js/detail.js` |
 | `/?view=calendar` | `index.html`, opens on the calendar | `js/app.js`, `js/calendar.js` |
 | `/privacy` | `privacy.html` | `js/privacy.js` |
+| `/?q=<text>` | `index.html`, opens with that search filled in (the 404 page's search box sends it) | `js/app.js` |
+| any address that does not exist | `404.html`, served with status 404 by Vercel and by the dev server | `js/notfound.js` |
 
-Both pages share the same head, official bar, header, theme modal and footer.
-Change them on both together.
+All three pages share the same head, official bar, header, theme modal and
+footer. Change them on all of them together. Every address in `404.html`
+starts with `/`, since it is served at whatever address was asked for. Its
+styles are the `.not-found` block in `css/app.css`.
 
 The home page, top to bottom: the hero on a solid colour band (a "Hello! 哈喽!"
 greeting with HelloSmile, search and the stat chips), the next furcon
@@ -34,7 +38,8 @@ HelloSpot meets). Every photo shows the credit its source gives, for example
 no one, the credit is the GFTV outlet that published it ("Photo: GFTV News",
 "Photo: GFTV"). Each caption links to its source: the GFTV News story for con
 photos, HelloSpot for meet photos. Add a photo only with its credit
-and source link, and add it to `PRECACHE` in `sw.js`. `images/hellosmile-256.webp`
+and source link, and add it to `PRECACHE` in `sw.js`. In `index.html` an image
+gives its address as `data-src`, not `src` (see `js/blob-image.js`). `images/hellosmile-256.webp`
 and `hellosmile-512.webp` are the HelloSmile mascot.
 
 ## Browser modules (`js/`)
@@ -42,6 +47,7 @@ and `hellosmile-512.webp` are the HelloSmile mascot.
 | File | What it does |
 | --- | --- |
 | `app.js` | Entry point of the home page: filters, search, views, routing, wiring everything below. |
+| `privacy.js`, `notfound.js` | Entry points of the privacy page and the 404 page: the shared wiring only, plus the 404 page's search box, which goes to `/?q=<text>#browse`. |
 | `spotlight.js` | The next furcon spotlight at the top of the page: picks the next con to start that is not called off, and shows a countdown ("Starts today", "in 3 days"). |
 | `photos.js` | The home photo strip: each photo shown once, drifting slowly onwards in an endless loop (photos that pass out of sight move round to the far end, with no copies), and wrapping round when swiped by hand either way; its Pause and Play button; holding on hover, focus, touch and off screen; standing still with reduced motion. |
 | `section-links.js` | Links to a part of the page (`#week`, `#browse`, Skip to content) scroll there without `#...` showing in the address bar. A notification link that arrives with `#week` or `#updates` still lands there (and again once the list has drawn, unless the visitor has scrolled by then), and the address is then tidied. |
@@ -55,6 +61,7 @@ and `hellosmile-512.webp` are the HelloSmile mascot.
 | `theme.js`, `prepaint.js`, `theme-modal.js` | Colour theme and light, dark or time-based mode (`docs/gftv-theme.md`). |
 | `official-bar.js`, `update-bar.js` | The official GFTV bar and the "new version ready" bar. |
 | `icons.js`, `ui.js`, `analytics.js` | Inline SVG icons and flags, dialogs and toasts, Google Analytics. |
+| `blob-image.js` | Every image is shown from a `blob:` URL, never its real address: markup and code write the address as `data-src` (and `data-srcset`), and this fetches each address once per page and puts an object URL in `src`. It watches the page for images added later, loads `loading="lazy"` ones as they come near the screen, and loads everything inside a `data-load-together` element (the photo strip) together. Each page's entry module calls `startBlobImages()`. |
 
 Language files and the switcher are in `assets/i18n/`. English (`en.json`) is
 the source of truth; `zh` is Singapore Chinese (华文), plus `ms`, `ta`, `tl` and

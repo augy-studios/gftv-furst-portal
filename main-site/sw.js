@@ -24,7 +24,7 @@
 //   offline, the cached shell. /con/:id is the home page with a con open, so
 //   it falls back to '/'.
 
-const VERSION = '2026-12-21.14';
+const VERSION = '2026-12-21.15';
 const PREFIX = 'gftv-furst-';
 const CACHE = PREFIX + VERSION;
 const DATA_CACHE = 'furst-data-v1';
@@ -78,6 +78,9 @@ const PRECACHE = [
   '/js/follows.js',
   '/js/alerts.js',
   '/js/push-errors.js',
+  '/js/blob-image.js',
+  '/js/suggest.js',
+  '/js/privacy.js',
   '/js/tour.js',
   '/js/app.js',
   '/js/list.js',

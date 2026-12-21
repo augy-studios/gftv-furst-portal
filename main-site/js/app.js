@@ -29,6 +29,8 @@ import { renderCalendar, setCalendarMonth } from './calendar.js';
 import { openCon, closeCon, refreshCon } from './detail.js';
 import { renderSpotlight } from './spotlight.js';
 import { initPhotoStrip } from './photos.js';
+import { initSearchSuggestions } from './suggest.js';
+import { startBlobImages } from './blob-image.js';
 import { initSectionLinks, settleArrivalSection } from './section-links.js';
 
 const VIEW_KEY = 'gftv-furst.view';
@@ -124,13 +126,17 @@ function matchesYear(con) {
 }
 
 // Filter the data. options.skipCountry leaves the country filter out, which is
-// how each country's count is worked out.
+// how each country's count is worked out. options.skipQuery leaves the search
+// text out, which is how the search suggestions count what a choice would give.
 function filtered(options = {}) {
   const data = getData();
   if (!data) {
     return [];
   }
-  const tokens = fold(state.query).split(/\s+/).filter(Boolean);
+  let tokens = [];
+  if (!options.skipQuery) {
+    tokens = fold(state.query).split(/\s+/).filter(Boolean);
+  }
   return data.cons.filter((con) => {
     if (!matchesYear(con)) {
       return false;
@@ -390,11 +396,12 @@ function renderWeek(data) {
 }
 
 // The HelloSmile mascot for an empty state. It is decoration: the words next
-// to it say everything, so it has an empty alt text.
+// to it say everything, so it has an empty alt text. js/blob-image.js shows
+// the data-src from a blob: URL once it is on the page.
 function mascotImage() {
   return createElement('img', {
     class: 'mascot-empty-image',
-    src: MASCOT_SOURCE,
+    'data-src': MASCOT_SOURCE,
     alt: '',
     width: MASCOT_SIZE,
     height: MASCOT_SIZE,
@@ -794,6 +801,7 @@ function renderAll() {
 
 // Redraw only the part that depends on the filters.
 function render() {
+  forgetStaleAddressSearch();
   if (getData()) {
     renderBrowse();
   }
@@ -829,21 +837,96 @@ function wireSearch() {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(applySearch, SEARCH_DELAY);
   });
-  elementById('searchForm').addEventListener('submit', (event) => {
-    event.preventDefault();
-    clearTimeout(searchTimer);
-    applySearch();
+  const scrollToBrowse = () => {
     let scrollBehavior = 'smooth';
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
       scrollBehavior = 'auto';
     }
     elementById('browse').scrollIntoView({ behavior: scrollBehavior, block: 'start' });
+  };
+  const suggestions = wireSearchSuggestions(input, applySearch, scrollToBrowse);
+  // A search closes the suggestion list too, even one sent by a key the list
+  // itself did not see (some phone keyboards send Enter that way).
+  elementById('searchForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    suggestions.close();
+    clearTimeout(searchTimer);
+    applySearch();
+    scrollToBrowse();
   });
+  // The clear button closes the list itself: in some browsers the button
+  // never takes focus, so the search box would not lose it either.
   elementById('searchClear').addEventListener('click', () => {
     input.value = '';
+    suggestions.close();
     clearTimeout(searchTimer);
     applySearch();
     input.focus();
+  });
+}
+
+// Everything apart from the data and the typed text that the suggestion
+// sources depend on, as one string: when it is the same, so are the sources.
+function suggestionContextKey() {
+  let follows = [];
+  if (state.followingOnly) {
+    follows = getFollows();
+  }
+  const statuses = [...state.statuses].sort();
+  return JSON.stringify([getLocale(), today, state.year, state.country, statuses, state.followingOnly, follows]);
+}
+
+// The suggestion list under the search box (js/suggest.js). A country sets
+// the Country filter, as picking it in the toolbar does, and clears the typed
+// text; a region is searched for; a furcon opens its details. Countries and
+// regions scroll to the results, as a search does. The context is built again
+// only when the data or a filter changes, so a key press only ranks. Returns
+// { close } from initSearchSuggestions.
+function wireSearchSuggestions(input, applySearch, scrollToBrowse) {
+  let context = null;
+  let contextData = null;
+  let contextKey = '';
+  return initSearchSuggestions({
+    input,
+    getContext: () => {
+      const data = getData();
+      if (!data) {
+        return null;
+      }
+      const key = suggestionContextKey();
+      if (data !== contextData || key !== contextKey) {
+        context = {
+          locale: getLocale(),
+          cons: data.cons,
+          countryPool: filtered({ skipCountry: true, skipQuery: true }),
+          regionPool: filtered({ skipQuery: true }),
+          isUpcoming,
+        };
+        contextData = data;
+        contextKey = key;
+      }
+      return context;
+    },
+    onChooseCountry: (code) => {
+      input.value = '';
+      clearTimeout(searchTimer);
+      state.query = '';
+      state.country = code;
+      state.page = 1;
+      render();
+      scrollToBrowse();
+    },
+    onChooseRegion: (region) => {
+      input.value = region;
+      clearTimeout(searchTimer);
+      applySearch();
+      scrollToBrowse();
+    },
+    onChooseCon: (id) => {
+      clearTimeout(searchTimer);
+      applySearch();
+      openFromUi(id);
+    },
   });
 }
 
@@ -1042,6 +1125,41 @@ function wireFreshness() {
 // Start
 // ---------------------------------------------------------------------------
 
+// A search handed over in the address, /?q=<text> (the "page not found" page's
+// search box sends one): fills the hero search box and filters the list by it
+// from the first draw. Does nothing when there is no ?q= or it is blank.
+function applyInitialSearch() {
+  const wanted = new URL(location.href).searchParams.get('q');
+  if (wanted === null) {
+    return;
+  }
+  const searchText = wanted.trim();
+  if (searchText === '') {
+    return;
+  }
+  elementById('searchInput').value = searchText;
+  elementById('searchClear').classList.remove('hidden');
+  state.query = searchText;
+}
+
+// Takes ?q= off the address once the search no longer matches it (the visitor
+// changed or cleared it, picked a country, or pressed Clear), so a reload, a
+// bookmark or a shared link does not bring the old search back. The rest of
+// the address (other parameters, any #section) is kept, and nothing is added
+// to the back button's history.
+function forgetStaleAddressSearch() {
+  const address = new URL(location.href);
+  const addressSearch = address.searchParams.get('q');
+  if (addressSearch === null) {
+    return;
+  }
+  if (addressSearch.trim() === state.query && state.query !== '') {
+    return;
+  }
+  address.searchParams.delete('q');
+  history.replaceState(history.state, '', address.pathname + address.search + address.hash);
+}
+
 // The view to start in: the ?view= address parameter wins, then the choice
 // remembered on this device, then the list.
 function readInitialView() {
@@ -1061,6 +1179,7 @@ function readInitialView() {
 
 // Start the page: shared shell, wiring, first view, then the data load.
 function start() {
+  startBlobImages();
   initTheme();
   hydrateIcons();
   initPhotoStrip();
@@ -1073,6 +1192,7 @@ function start() {
   elementById('currentYear').textContent = String(new Date().getFullYear());
 
   wireSearch();
+  applyInitialSearch();
   wireToolbar();
   wireFreshness();
 

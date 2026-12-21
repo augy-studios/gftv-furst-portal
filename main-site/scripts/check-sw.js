@@ -7,8 +7,9 @@
 // a worker that takes over mid-session.
 //
 // It also checks that every file the worker precaches exists, since a single
-// missing file fails the whole install, and that every module a precached
-// script imports statically is precached as well.
+// missing file fails the whole install, that every module a precached
+// script imports statically is precached as well, and that every script,
+// stylesheet and image a precached page names is precached.
 import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -78,6 +79,47 @@ for (const path of paths) {
     if (!precached.has(imported)) {
       console.log(`error  ${path} imports ${imported}, which is not precached`);
       problems += 1;
+    }
+  }
+}
+
+// Every same-origin script, stylesheet and image a precached page names must
+// be precached too. Offline the page itself comes from the cache, but a file
+// it needs that was only saved at runtime is gone after the next deploy (the
+// worker deletes the old version's cache). A missing page script matters most:
+// images are given as data-src and only that script turns them into blob: URLs
+// (js/blob-image.js), so without it the page shows no images at all.
+const pageFileNames = { '/': 'index.html' };
+const pageTagPattern = /<(?:script|link|img)\b[^>]*>/gi;
+const pageAddressPattern = /\b(?:src|data-src|href)="(\/[^"]*)"/gi;
+for (const path of paths) {
+  let pageFileName = pageFileNames[path];
+  if (!pageFileName) {
+    pageFileName = `${path.slice(1)}.html`;
+  }
+  const pageFile = join(root, pageFileName);
+  if (path.includes('.') || !existsSync(pageFile)) {
+    continue;
+  }
+  const page = readFileSync(pageFile, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+  for (const tagMatch of page.matchAll(pageTagPattern)) {
+    const tag = tagMatch[0];
+    const isLink = tag.toLowerCase().startsWith('<link');
+    // Of the link tags only stylesheets are needed to show the page; the
+    // manifest, icons and font preload are left to the PRECACHE list itself.
+    if (isLink && !/\brel="stylesheet"/i.test(tag)) {
+      continue;
+    }
+    for (const addressMatch of tag.matchAll(pageAddressPattern)) {
+      const address = addressMatch[1];
+      if (address.startsWith('//')) {
+        continue;
+      }
+      const pathname = new URL(address, 'https://site').pathname;
+      if (!precached.has(pathname)) {
+        console.log(`error  ${path} (${pageFileName}) uses ${pathname}, which is not precached`);
+        problems += 1;
+      }
     }
   }
 }

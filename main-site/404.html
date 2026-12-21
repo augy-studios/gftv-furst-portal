@@ -1,75 +1,107 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" dir="ltr">
 
 <head>
-    <link rel="manifest" href="../manifest.json" />
-
+    <!-- The page Vercel (and scripts/dev-server.mjs) serves for any address that does
+         not exist. Every link and file below starts with "/", because this page is
+         served at whatever address was asked for. -->
     <meta charset="utf-8">
-    <title>Page Not Found | UwU Apps</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title data-i18n="notfound.meta-title">Page not found | GFTV FURST</title>
+    <meta name="description" content="Every furry convention worldwide, with dates, status and links, from GFTV FURST." data-i18n-attr="content:meta.description">
+    <meta name="robots" content="noindex">
+
+    <meta name="theme-color" content="#ffffff">
+    <script src="/js/prepaint.js"></script>
+
+    <link rel="preload" href="/assets/fonts/ProximaNova-Regular.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/css/app.css">
+    <link rel="manifest" href="/manifest.json">
+    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="apple-touch-icon" href="/GFC-180.png">
 
     <!-- Google tag (gtag.js) -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-FMCYFTFPEL"></script>
-    <script>
-        window.dataLayer = window.dataLayer || [];
+    <script src="/js/analytics.js"></script>
 
-        function gtag() {
-            dataLayer.push(arguments);
-        }
-        gtag('js', new Date());
-
-        gtag('config', 'G-FMCYFTFPEL');
-    </script>
-    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9715826188316382"
-        crossorigin="anonymous"></script>
-
-    <link rel="stylesheet" href="404.css" />
-
-    <meta property="og:type" content="website">
-    <meta property="og:title" content="404" />
-    <meta property="og:site_name" content="GFTV Furst | UwU Apps" />
-
-    <!-- Embed Image -->
-    <link rel="apple-touch-icon" href="/GFC-main.png">
-    <link rel="icon" href="/favicon.ico">
-    <link rel="shortcut icon" href="/favicon.ico">
-    <meta name="twitter:card" content="summary">
-    <meta name="twitter:image:src" content="/GFC-main.png">
-    <meta property="og:image" content="/GFC-main.png"/>
+    <script type="module" src="/assets/i18n/boot.js"></script>
 </head>
 
 <body>
-    <h1 class="title-text">Page Not Found uwu</h1>
-    <div class="submarine">
-        <div class="top">
-            <div class="pipe">
-                <div class="light"></div>
+    <script src="/js/official-bar.js"></script>
+
+    <header class="site-header">
+        <a class="brand" href="/">
+            <img data-src="/GFC-192.png" alt="" width="32" height="32">
+            <span data-i18n="site.name">GFTV FURST</span>
+        </a>
+        <div class="header-actions">
+            <div data-language-switcher></div>
+            <button class="icon-btn" type="button" id="themeBtn" aria-label="Theme" aria-haspopup="dialog" aria-controls="themeModal">
+                <span data-icon="sun"></span>
+            </button>
+        </div>
+    </header>
+
+    <main class="center" id="main" tabindex="-1">
+        <section class="glass-card page-card not-found" aria-labelledby="notFoundTitle">
+            <img class="not-found-mascot" data-src="/images/hellosmile-256.webp" alt="" width="128" height="128" decoding="async">
+            <p class="not-found-code" aria-hidden="true">404</p>
+            <h1 id="notFoundTitle" data-i18n="notfound.title">Page not found</h1>
+            <p class="not-found-body" data-i18n="notfound.body">The link may be mistyped, or the page may have moved.</p>
+
+            <!-- Goes to the home page with the search filled in (/?q=...#browse). Works
+                 without script too, as a plain form. -->
+            <form id="notFoundSearch" class="not-found-search" role="search" action="/#browse" method="get">
+                <label for="notFoundQuery" data-i18n="notfound.search-label">Looking for a furcon?</label>
+                <div class="not-found-search-row">
+                    <div class="search-field">
+                        <span data-icon="search"></span>
+                        <input id="notFoundQuery" name="q" type="search" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" placeholder="Search by name, region or country" data-i18n-attr="placeholder:hero.search-placeholder">
+                    </div>
+                    <button class="btn" type="submit"><span data-i18n="common.search">Search</span></button>
+                </div>
+            </form>
+
+            <div class="actions not-found-actions">
+                <a class="btn btn-primary" href="/"><span data-icon="home"></span><span data-i18n="notfound.home">Go home</span></a>
+                <a class="btn" href="/#browse"><span data-icon="list"></span><span data-i18n="notfound.browse">Browse furcons</span></a>
             </div>
-        </div>
-        <div class="window window-1">
-            <div class="shine"></div>
-        </div>
-        <div class="window window-2">
-            <div class="shine"></div>
-        </div>
-        <div class="shadow"></div>
-        <div class="propeller">
-            <div class="back"></div>
-            <div class="wing"></div>
-            <div class="bubble bubble-1"></div>
-            <div class="bubble bubble-2"></div>
-            <div class="bubble bubble-3"></div>
+        </section>
+    </main>
+
+    <footer class="site-footer">
+        <nav>
+            <a href="/" data-i18n="privacy.footer-home">FURST</a>
+            <a href="/privacy" data-i18n="privacy.footer-privacy">Privacy</a>
+            <a href="https://policy.globalfurry.tv/legal/terms" target="_blank" rel="noopener" data-i18n="privacy.gftv-terms">GFTV Terms of Use</a>
+        </nav>
+        <span data-i18n="privacy.footer-by">by Global Furry Television</span> &copy; 2014-<span id="currentYear"></span>.
+        <span data-i18n="privacy.footer-rights">All rights reserved.</span>
+    </footer>
+
+    <div class="modal-backdrop hidden" id="themeModal">
+        <div class="modal glass-card" role="dialog" aria-modal="true" aria-labelledby="themeModalTitle">
+            <div class="modal-head">
+                <h2 id="themeModalTitle" data-i18n="theme.title">Theme</h2>
+                <button class="icon-btn small" type="button" data-close-modal="themeModal" aria-label="Close" data-i18n-attr="aria-label:common.close">
+                    <span data-icon="close"></span>
+                </button>
+            </div>
+            <p class="modal-section-label" data-i18n="theme.mode-label">Mode</p>
+            <div class="mode-toggle" id="modeToggle">
+                <button class="mode-btn" type="button" data-mode="light" aria-pressed="false"><span data-icon="sun"></span><span data-i18n="theme.mode.light">Light</span></button>
+                <button class="mode-btn" type="button" data-mode="dark" aria-pressed="false"><span data-icon="moon"></span><span data-i18n="theme.mode.dark">Dark</span></button>
+                <button class="mode-btn mode-btn-wide" type="button" data-mode="time" aria-pressed="false"><span data-icon="clock"></span><span data-i18n="theme.mode.time">Time-based</span></button>
+            </div>
+            <p class="mode-note" id="modeNote" hidden></p>
+            <p class="modal-section-label" data-i18n="theme.color-label">Colour theme</p>
+            <div class="swatch-grid" id="swatchGrid"></div>
         </div>
     </div>
-    <div class="wave">
-        <div class="wave1"></div>
-        <div class="wave2"></div>
-    </div>
-    <script>
-        if (typeof navigator.serviceWorker !== 'undefined') {
-            navigator.serviceWorker.register('sw.js')
-        }
-    </script>
+
+    <script type="module" src="/js/notfound.js"></script>
 </body>
 
 </html>

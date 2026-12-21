@@ -177,6 +177,9 @@ button:disabled { cursor: not-allowed; opacity: 0.6; }
 input, textarea, select { font: inherit; color: inherit; }
 
 img, svg { display: block; max-width: 100%; }
+/* An image waiting for its blob: picture (js/blob-image.js) keeps its place
+   from width and height, but shows nothing, not even its alt text. */
+img[data-src] { visibility: hidden; }
 .icon { display: inline-flex; flex: none; }
 .icon svg { width: 1em; height: 1em; }
 

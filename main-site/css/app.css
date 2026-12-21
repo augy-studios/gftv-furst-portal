@@ -274,6 +274,53 @@ html { scroll-padding-top: 7rem; scroll-padding-bottom: 4rem; }
   to { opacity: 1; transform: translateY(0); }
 }
 
+/* Search suggestions: the list that drops down under the hero search box
+   (js/suggest.js). It is placed in body, not in the hero, because the hero
+   band clips everything inside it to the band's height; the script sets its
+   top, left, width and greatest height. It sits over the page but under the
+   sticky header (z-index 30) and the dialogs (50). */
+.suggest-panel {
+  position: absolute;
+  z-index: 25;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.35rem;
+  /* The panel sits over the page, so it needs an opaque ground. */
+  background: color-mix(in srgb, var(--bg) 94%, var(--surface));
+  animation: furst-pop var(--motion) ease;
+}
+.suggest-group + .suggest-group {
+  margin-top: 0.3rem;
+  padding-top: 0.3rem;
+  border-top: 1px solid var(--border);
+}
+.suggest-heading {
+  padding: 0.35rem 0.6rem 0.15rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--text-muted-strong);
+}
+.suggest-option {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+  padding: 0.45rem 0.6rem;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  cursor: pointer;
+}
+.suggest-option:hover { background: var(--surface-hover); }
+.suggest-option.is-active { background: var(--surface-active); box-shadow: inset 0 0 0 2px var(--focus-ring); }
+.suggest-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.suggest-match { font-weight: 700; }
+.suggest-extra { margin-inline-start: 0.15rem; font-size: 0.875rem; color: var(--text-muted); }
+.suggest-meta { flex: none; font-size: 0.875rem; color: var(--text-muted-strong); white-space: nowrap; }
+/* On a phone each option is a full finger tall. */
+@media (max-width: 480px) {
+  .suggest-option { min-height: 48px; }
+}
+
 /* ---------------------------------------------------------------------- */
 /* Calendar                                                                */
 /* ---------------------------------------------------------------------- */
@@ -623,6 +670,26 @@ html { scroll-padding-top: 7rem; scroll-padding-bottom: 4rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .picker-panel { animation: none; }
+  .picker-panel, .suggest-panel { animation: none; }
   .picker-chevron, .skip-link, .cal-cell { transition: none; }
+}
+
+/* The "page not found" page (404.html): HelloSmile, a large 404, the search box
+   that hands over to the home page, and the two ways back. */
+.page-card.not-found { max-width: 32rem; margin-inline: auto; text-align: center; }
+.not-found-mascot { display: block; width: 128px; height: 128px; margin: 0 auto; }
+.not-found-code { margin-top: 0.5rem; font-size: 4rem; font-weight: 700; line-height: 1; color: var(--brand-text); }
+.not-found h1 { margin-top: 0.5rem; font-size: 1.5rem; font-weight: 600; }
+.not-found-body { margin-top: 0.5rem; color: var(--text-muted); line-height: 1.55; }
+.not-found-search { margin-top: 1.5rem; text-align: start; }
+.not-found-search label { display: block; margin-bottom: 0.4rem; font-weight: 600; font-size: 0.9375rem; }
+.not-found-search-row { display: flex; gap: 0.5rem; }
+.not-found-search-row .search-field { flex: 1 1 auto; min-width: 0; }
+.not-found-search-row .btn { flex: none; }
+.not-found-actions { justify-content: center; margin-top: 1.25rem; }
+
+@media (max-width: 480px) {
+  .not-found-mascot { width: 96px; height: 96px; }
+  .not-found-code { font-size: 3.25rem; }
+  .not-found-actions .btn { flex: 1 1 100%; justify-content: center; }
 }

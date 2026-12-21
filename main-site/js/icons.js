@@ -12,6 +12,7 @@ const PATHS = {
   clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
   close: '<path d="M18 6L6 18M6 6l12 12"/>',
   x: '<path d="M18 6L6 18M6 6l12 12"/>',
+  home: '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/>',
   'chevron-down': '<path d="M6 9l6 6 6-6"/>',
   'chevron-left': '<path d="M15 18l-6-6 6-6"/>',
   'chevron-right': '<path d="M9 18l6-6-6-6"/>',
@@ -105,7 +106,8 @@ export function hydrateIcons(root = document) {
 // or the globe when there is no usable code. Decorative: the country name is
 // always written beside it, so it is hidden from screen readers. The code is
 // restricted to two letters (or the gb-eng style subdivisions) so nothing but
-// a flag file name ever reaches the src.
+// a flag file name ever reaches the address. The address is given as
+// data-src: js/blob-image.js shows it from a blob: URL once it is on the page.
 export function flag(code) {
   let value = '';
   if (code) {
@@ -114,7 +116,7 @@ export function flag(code) {
   if (!/^[a-z]{2}(-[a-z]{3})?$/.test(value)) {
     return `<span class="icon">${icon('globe')}</span>`;
   }
-  return `<img class="flag" src="/assets/flags/${value}.svg" alt="" width="24" height="18" loading="lazy" decoding="async">`;
+  return `<img class="flag" data-src="/assets/flags/${value}.svg" alt="" width="24" height="18" loading="lazy" decoding="async">`;
 }
 
 // Which platform a con's link points at, so the detail view can show the right

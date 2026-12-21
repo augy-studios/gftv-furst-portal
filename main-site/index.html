@@ -48,7 +48,7 @@
 
     <header class="site-header">
         <a class="brand" href="/">
-            <img src="/GFC-192.png" alt="" width="32" height="32">
+            <img data-src="/GFC-192.png" alt="" width="32" height="32">
             <span data-i18n="site.name">GFTV FURST</span>
         </a>
         <div class="header-actions">
@@ -68,7 +68,7 @@
                 <!-- The house greeting: the reader's language, then Singapore Chinese (hidden
                      in Chinese, where it would only repeat the first). -->
                 <p class="hero-hello"><span data-i18n="hero.greeting">Hello!</span> <span class="hero-greeting-zh" lang="zh-SG" data-i18n="hero.greeting-zh">哈喽!</span></p>
-                <img class="hero-mascot" src="/images/hellosmile-512.webp" srcset="/images/hellosmile-256.webp 256w, /images/hellosmile-512.webp 512w" sizes="(max-width: 480px) 72px, (max-width: 640px) 144px, 256px" width="512" height="512" alt="" decoding="async">
+                <img class="hero-mascot" data-src="/images/hellosmile-512.webp" data-srcset="/images/hellosmile-256.webp 256w, /images/hellosmile-512.webp 512w" width="512" height="512" alt="" decoding="async">
                 <h1 id="heroTitle" data-i18n="hero.title">Every furry convention, in one place</h1>
                 <p class="lede" data-i18n="hero.lede">Dates, status and links for furcons worldwide, kept up to date by GFTV FURST.</p>
 
@@ -126,10 +126,16 @@
                 </div>
             </div>
             <div class="photos-viewport" id="photosViewport">
-                <ul class="photos-list" id="photosList">
+                <!-- Images give data-src, not src: js/blob-image.js shows them from blob:
+                     URLs. data-load-together loads all the photos once the strip comes
+                     near the screen, since they slide in sideways faster than one
+                     photo at a time could load. On most screens the strip starts on or
+                     just below the first screen, so all 16 (about 520 KB) load right
+                     after first paint, a few more than loading="lazy" fetched before. -->
+                <ul class="photos-list" id="photosList" data-load-together>
                     <li class="photo-item">
                         <figure class="photo-card glass-card">
-                            <img src="/images/cons/infurnity-2023.webp" width="534" height="400" alt="Rows of fursuiters gathered by the sea for the group photo at Infurnity 2023" data-i18n-attr="alt:photos.infurnity-2023.alt" loading="lazy" decoding="async">
+                            <img data-src="/images/cons/infurnity-2023.webp" width="534" height="400" alt="Rows of fursuiters gathered by the sea for the group photo at Infurnity 2023" data-i18n-attr="alt:photos.infurnity-2023.alt" loading="lazy" decoding="async">
                             <figcaption>
                                 <a class="photo-title" href="https://globalfurrytv.news.blog/2024/01/11/taiwanese-cultural-treats-and-furry-fun-aplenty-at-infurnity-2023/" target="_blank" rel="noopener"><span data-i18n="photos.infurnity-2023.caption">Infurnity 2023, Taiwan</span> <span data-icon="external-link"></span> <span class="visually-hidden" data-i18n="photos.source-news">(GFTV News story, opens in a new tab)</span></a>
                                 <span class="photo-credit" data-i18n="photos.credit" data-i18n-params='{"name":"GFTV News"}'>Photo: GFTV News</span>
@@ -138,7 +144,7 @@
                     </li>
                     <li class="photo-item photo-tilt-right">
                         <figure class="photo-card glass-card">
-                            <img src="/images/cons/beastages-2024.webp" width="533" height="400" alt="Leo's horned lion fursuit striking a pose at BeastAges 2024" data-i18n-attr="alt:photos.beastages-2024.alt" loading="lazy" decoding="async">
+                            <img data-src="/images/cons/beastages-2024.webp" width="533" height="400" alt="Leo's horned lion fursuit striking a pose at BeastAges 2024" data-i18n-attr="alt:photos.beastages-2024.alt" loading="lazy" decoding="async">
                             <figcaption>
                                 <a class="photo-title" href="https://globalfurrytv.news.blog/2024/03/03/beastages-opens-a-new-era-regional-furry-events-southern-taiwan/" target="_blank" rel="noopener"><span data-i18n="photos.beastages-2024.caption">BeastAges 2024, Taiwan</span> <span data-icon="external-link"></span> <span class="visually-hidden" data-i18n="photos.source-news">(GFTV News story, opens in a new tab)</span></a>
                                 <span class="photo-credit" data-i18n="photos.credit-via" data-i18n-params='{"name":"Facebook"}'>Photo via Facebook</span>
@@ -147,7 +153,7 @@
                     </li>
                     <li class="photo-item photo-tilt-level">
                         <figure class="photo-card glass-card">
-                            <img src="/images/cons/thaitails-2024.webp" width="533" height="400" alt="Mr. Patt's grinning wolf fursuit waving a paw at Thaitails 2024" data-i18n-attr="alt:photos.thaitails-2024.alt" loading="lazy" decoding="async">
+                            <img data-src="/images/cons/thaitails-2024.webp" width="533" height="400" alt="Mr. Patt's grinning wolf fursuit waving a paw at Thaitails 2024" data-i18n-attr="alt:photos.thaitails-2024.alt" loading="lazy" decoding="async">
                             <figcaption>
                                 <a class="photo-title" href="https://globalfurrytv.news.blog/2024/03/25/thai-furcon-thaitails-held-its-biggest-event-yet-in-2024/" target="_blank" rel="noopener"><span data-i18n="photos.thaitails-2024.caption">Thaitails 2024, Thailand</span> <span data-icon="external-link"></span> <span class="visually-hidden" data-i18n="photos.source-news">(GFTV News story, opens in a new tab)</span></a>
                                 <span class="photo-credit" data-i18n="photos.credit" data-i18n-params='{"name":"@PattJewanarom (Twitter)"}'>Photo: @PattJewanarom (Twitter)</span>
@@ -156,7 +162,7 @@
                     </li>
                     <li class="photo-item photo-tilt-right">
                         <figure class="photo-card glass-card">
-                            <img src="/images/cons/qfc-2024.webp" width="296" height="400" alt="Two fursuiters hugging among the trees at Guizhou's first furcon" data-i18n-attr="alt:photos.qfc-2024.alt" loading="lazy" decoding="async">
+                            <img data-src="/images/cons/qfc-2024.webp" width="296" height="400" alt="Two fursuiters hugging among the trees at Guizhou's first furcon" data-i18n-attr="alt:photos.qfc-2024.alt" loading="lazy" decoding="async">
                             <figcaption>
                                 <a class="photo-title" href="https://globalfurrytv.news.blog/2024/08/05/guizhous-first-furcon-finished-with-200-attendees/" target="_blank" rel="noopener"><span data-i18n="photos.qfc-2024.caption">QFC 2024, Guizhou</span> <span data-icon="external-link"></span> <span class="visually-hidden" data-i18n="photos.source-news">(GFTV News story, opens in a new tab)</span></a>
                                 <span class="photo-credit" data-i18n="photos.credit" data-i18n-params='{"name":"GFTV News"}'>Photo: GFTV News</span>
@@ -165,7 +171,7 @@
                     </li>
                     <li class="photo-item">
                         <figure class="photo-card glass-card">
-                            <img src="/images/cons/furum-2024-panel.webp" width="712" height="400" alt="Leonal and Akaji, a grey and a lion fursuit, posing close up at FurUM 2024" data-i18n-attr="alt:photos.furum-2024-panel.alt" loading="lazy" decoding="async">
+                            <img data-src="/images/cons/furum-2024-panel.webp" width="712" height="400" alt="Leonal and Akaji, a grey and a lion fursuit, posing close up at FurUM 2024" data-i18n-attr="alt:photos.furum-2024-panel.alt" loading="lazy" decoding="async">
                             <figcaption>
                                 <a class="photo-title" href="https://globalfurrytv.news.blog/2024/12/15/furum-2024-record-attendee-and-charity-donation-count-mark-new-high-point/" target="_blank" rel="noopener"><span data-i18n="photos.furum-2024-panel.caption">FurUM 2024, Malaysia</span> <span data-icon="external-link"></span> <span class="visually-hidden" data-i18n="photos.source-news">(GFTV News story, opens in a new tab)</span></a>
                                 <span class="photo-credit" data-i18n="photos.credit" data-i18n-params='{"name":"GFTV News"}'>Photo: GFTV News</span>
@@ -174,7 +180,7 @@
                     </li>
                     <li class="photo-item photo-tilt-level">
                         <figure class="photo-card glass-card">
-                            <img src="/images/cons/furum-2024-group.webp" width="710" height="400" alt="Four fursuiters at FurUM 2024. Sean Chiplock is the second from the left." data-i18n-attr="alt:photos.furum-2024-group.alt" loading="lazy" decoding="async">
+                            <img data-src="/images/cons/furum-2024-group.webp" width="710" height="400" alt="Four fursuiters at FurUM 2024. Sean Chiplock is the second from the left." data-i18n-attr="alt:photos.furum-2024-group.alt" loading="lazy" decoding="async">
                             <figcaption>
                                 <a class="photo-title" href="https://globalfurrytv.news.blog/2024/12/15/furum-2024-record-attendee-and-charity-donation-count-mark-new-high-point/" target="_blank" rel="noopener"><span data-i18n="photos.furum-2024-group.caption">FurUM 2024, Malaysia</span> <span data-icon="external-link"></span> <span class="visually-hidden" data-i18n="photos.source-news">(GFTV News story, opens in a new tab)</span></a>
                                 <span class="photo-credit" data-i18n="photos.credit" data-i18n-params='{"name":"Augy (GFTV)"}'>Photo: Augy (GFTV)</span>
@@ -183,7 +189,7 @@
                     </li>
                     <li class="photo-item">
                         <figure class="photo-card glass-card">
-                            <img src="/images/cons/mff-2024.webp" width="712" height="400" alt="A raccoon plush wearing a 25th anniversary bandana for Midwest FurFest 2024" data-i18n-attr="alt:photos.mff-2024.alt" loading="lazy" decoding="async">
+                            <img data-src="/images/cons/mff-2024.webp" width="712" height="400" alt="A raccoon plush wearing a 25th anniversary bandana for Midwest FurFest 2024" data-i18n-attr="alt:photos.mff-2024.alt" loading="lazy" decoding="async">
                             <figcaption>
                                 <a class="photo-title" href="https://globalfurrytv.news.blog/2024/12/20/mff-2024-massive-crowds-new-record-despite-logistical-challenges/" target="_blank" rel="noopener"><span data-i18n="photos.mff-2024.caption">Midwest FurFest 2024, United States</span> <span data-icon="external-link"></span> <span class="visually-hidden" data-i18n="photos.source-news">(GFTV News story, opens in a new tab)</span></a>
                                 <span class="photo-credit" data-i18n="photos.credit" data-i18n-params='{"name":"GFTV News"}'>Photo: GFTV News</span>
@@ -192,7 +198,7 @@
                     </li>
                     <li class="photo-item photo-tilt-right">
                         <figure class="photo-card glass-card">
-                            <img src="/images/cons/furry-tea-party-2025.webp" width="626" height="400" alt="Fursuiters holding glowing lanterns in the night parade at Furry Tea Party 2025" data-i18n-attr="alt:photos.furry-tea-party-2025.alt" loading="lazy" decoding="async">
+                            <img data-src="/images/cons/furry-tea-party-2025.webp" width="626" height="400" alt="Fursuiters holding glowing lanterns in the night parade at Furry Tea Party 2025" data-i18n-attr="alt:photos.furry-tea-party-2025.alt" loading="lazy" decoding="async">
                             <figcaption>
                                 <a class="photo-title" href="https://globalfurrytv.news.blog/2025/02/28/furry-tea-party-2025-lights-up-streets-with-world-first-fursuit-parade-at-night/" target="_blank" rel="noopener"><span data-i18n="photos.furry-tea-party-2025.caption">Furry Tea Party 2025, Taiwan</span> <span data-icon="external-link"></span> <span class="visually-hidden" data-i18n="photos.source-news">(GFTV News story, opens in a new tab)</span></a>
                                 <span class="photo-credit" data-i18n="photos.credit" data-i18n-params='{"name":"GFTV News"}'>Photo: GFTV News</span>
@@ -201,7 +207,7 @@
                     </li>
                     <li class="photo-item photo-tilt-level">
                         <figure class="photo-card glass-card">
-                            <img src="/images/cons/furfesta-2025.webp" width="640" height="400" alt="A colourful crowd of fursuiters in the FurFesta 2025 group photo" data-i18n-attr="alt:photos.furfesta-2025.alt" loading="lazy" decoding="async">
+                            <img data-src="/images/cons/furfesta-2025.webp" width="640" height="400" alt="A colourful crowd of fursuiters in the FurFesta 2025 group photo" data-i18n-attr="alt:photos.furfesta-2025.alt" loading="lazy" decoding="async">
                             <figcaption>
                                 <a class="photo-title" href="https://globalfurrytv.news.blog/2025/09/18/furfesta-debuts-in-taipeis-nangang-district-as-taiwans-latest-furry-dealers-den-event/" target="_blank" rel="noopener"><span data-i18n="photos.furfesta-2025.caption">FurFesta 2025, Taiwan</span> <span data-icon="external-link"></span> <span class="visually-hidden" data-i18n="photos.source-news">(GFTV News story, opens in a new tab)</span></a>
                                 <span class="photo-credit" data-i18n="photos.credit" data-i18n-params='{"name":"GFTV News"}'>Photo: GFTV News</span>
@@ -210,7 +216,7 @@
                     </li>
                     <li class="photo-item photo-tilt-right">
                         <figure class="photo-card glass-card">
-                            <img src="/images/cons/infurnity-2025.webp" width="712" height="400" alt="Fursuiters lined up on stage for the fursuit catwalk at Infurnity 2025" data-i18n-attr="alt:photos.infurnity-2025.alt" loading="lazy" decoding="async">
+                            <img data-src="/images/cons/infurnity-2025.webp" width="712" height="400" alt="Fursuiters lined up on stage for the fursuit catwalk at Infurnity 2025" data-i18n-attr="alt:photos.infurnity-2025.alt" loading="lazy" decoding="async">
                             <figcaption>
                                 <a class="photo-title" href="https://globalfurrytv.news.blog/2025/11/21/in-furtopia-anyone-can-be-anything-infurnity-turns-10-at-its-biggest-event-yet/" target="_blank" rel="noopener"><span data-i18n="photos.infurnity-2025.caption">Infurnity 2025, Taiwan</span> <span data-icon="external-link"></span> <span class="visually-hidden" data-i18n="photos.source-news">(GFTV News story, opens in a new tab)</span></a>
                                 <span class="photo-credit" data-i18n="photos.credit" data-i18n-params='{"name":"Blue Wendel (FurTimes)"}'>Photo: Blue Wendel (FurTimes)</span>
@@ -219,7 +225,7 @@
                     </li>
                     <li class="photo-item">
                         <figure class="photo-card glass-card">
-                            <img src="/images/cons/furry-tea-party-2026.webp" width="532" height="400" alt="Three fursuiters performing on stage at the Furry Tea Party 2026 opening ceremony" data-i18n-attr="alt:photos.furry-tea-party-2026.alt" loading="lazy" decoding="async">
+                            <img data-src="/images/cons/furry-tea-party-2026.webp" width="532" height="400" alt="Three fursuiters performing on stage at the Furry Tea Party 2026 opening ceremony" data-i18n-attr="alt:photos.furry-tea-party-2026.alt" loading="lazy" decoding="async">
                             <figcaption>
                                 <a class="photo-title" href="https://globalfurrytv.news.blog/2026/03/19/furry-tea-party-2026-draws-over-1000-attendees-across-three-day-event-in-kaohsiung/" target="_blank" rel="noopener"><span data-i18n="photos.furry-tea-party-2026.caption">Furry Tea Party 2026, Taiwan</span> <span data-icon="external-link"></span> <span class="visually-hidden" data-i18n="photos.source-news">(GFTV News story, opens in a new tab)</span></a>
                                 <span class="photo-credit" data-i18n="photos.credit" data-i18n-params='{"name":"NirFlame (FurTimes)"}'>Photo: NirFlame (FurTimes)</span>
@@ -228,7 +234,7 @@
                     </li>
                     <li class="photo-item photo-tilt-level">
                         <figure class="photo-card glass-card">
-                            <img src="/images/meets/pizza-by-the-bay.webp" width="400" height="533" alt="Two fursuiters at CE #16: Pizza By The Bay, one holding a HelloSpot sign" data-i18n-attr="alt:photos.pizza-by-the-bay.alt" loading="lazy" decoding="async">
+                            <img data-src="/images/meets/pizza-by-the-bay.webp" width="400" height="533" alt="Two fursuiters at CE #16: Pizza By The Bay, one holding a HelloSpot sign" data-i18n-attr="alt:photos.pizza-by-the-bay.alt" loading="lazy" decoding="async">
                             <figcaption>
                                 <a class="photo-title" href="https://hello.globalfurry.tv/" target="_blank" rel="noopener"><span data-i18n="photos.pizza-by-the-bay.caption">CE #16: Pizza By The Bay</span> <span data-icon="external-link"></span> <span class="visually-hidden" data-i18n="photos.source-hellospot">(HelloSpot, opens in a new tab)</span></a>
                                 <span class="photo-credit" data-i18n="photos.credit" data-i18n-params='{"name":"GFTV"}'>Photo: GFTV</span>
@@ -237,7 +243,7 @@
                     </li>
                     <li class="photo-item">
                         <figure class="photo-card glass-card">
-                            <img src="/images/meets/ndp-fireworks.webp" width="400" height="533" alt="Two fursuiters waving Singapore flags at CE #33: NDP 2026 Fireworks" data-i18n-attr="alt:photos.ndp-fireworks.alt" loading="lazy" decoding="async">
+                            <img data-src="/images/meets/ndp-fireworks.webp" width="400" height="533" alt="Two fursuiters waving Singapore flags at CE #33: NDP 2026 Fireworks" data-i18n-attr="alt:photos.ndp-fireworks.alt" loading="lazy" decoding="async">
                             <figcaption>
                                 <a class="photo-title" href="https://hello.globalfurry.tv/" target="_blank" rel="noopener"><span data-i18n="photos.ndp-fireworks.caption">CE #33: NDP 2026 Fireworks</span> <span data-icon="external-link"></span> <span class="visually-hidden" data-i18n="photos.source-hellospot">(HelloSpot, opens in a new tab)</span></a>
                                 <span class="photo-credit" data-i18n="photos.credit" data-i18n-params='{"name":"GFTV"}'>Photo: GFTV</span>
@@ -246,7 +252,7 @@
                     </li>
                     <li class="photo-item photo-tilt-right">
                         <figure class="photo-card glass-card">
-                            <img src="/images/meets/going-in-circles.webp" width="400" height="533" alt="A blue and white fursuiter posing under an arch at CE #31: Furries Going in Circles" data-i18n-attr="alt:photos.going-in-circles.alt" loading="lazy" decoding="async">
+                            <img data-src="/images/meets/going-in-circles.webp" width="400" height="533" alt="A blue and white fursuiter posing under an arch at CE #31: Furries Going in Circles" data-i18n-attr="alt:photos.going-in-circles.alt" loading="lazy" decoding="async">
                             <figcaption>
                                 <a class="photo-title" href="https://hello.globalfurry.tv/" target="_blank" rel="noopener"><span data-i18n="photos.going-in-circles.caption">CE #31: Furries Going in Circles</span> <span data-icon="external-link"></span> <span class="visually-hidden" data-i18n="photos.source-hellospot">(HelloSpot, opens in a new tab)</span></a>
                                 <span class="photo-credit" data-i18n="photos.credit" data-i18n-params='{"name":"GFTV"}'>Photo: GFTV</span>
@@ -255,7 +261,7 @@
                     </li>
                     <li class="photo-item photo-tilt-level">
                         <figure class="photo-card glass-card">
-                            <img src="/images/meets/plush-friends.webp" width="400" height="400" alt="Gantos and Leonal in fursuit with a Sprigatito plush" data-i18n-attr="alt:photos.plush-friends.alt" loading="lazy" decoding="async">
+                            <img data-src="/images/meets/plush-friends.webp" width="400" height="400" alt="Gantos and Leonal in fursuit with a Sprigatito plush" data-i18n-attr="alt:photos.plush-friends.alt" loading="lazy" decoding="async">
                             <figcaption>
                                 <a class="photo-title" href="https://hello.globalfurry.tv/" target="_blank" rel="noopener"><span data-i18n="photos.plush-friends.caption">Gantos, Leonal and Sprigatito plush</span> <span data-icon="external-link"></span> <span class="visually-hidden" data-i18n="photos.source-hellospot">(HelloSpot, opens in a new tab)</span></a>
                                 <span class="photo-credit" data-i18n="photos.credit" data-i18n-params='{"name":"GFTV"}'>Photo: GFTV</span>
@@ -264,7 +270,7 @@
                     </li>
                     <li class="photo-item photo-tilt-right">
                         <figure class="photo-card glass-card">
-                            <img src="/images/meets/hellosmile-team-id.webp" width="400" height="534" alt="A HelloSmile team ID card beside a Buizel plush" data-i18n-attr="alt:photos.hellosmile-team-id.alt" loading="lazy" decoding="async">
+                            <img data-src="/images/meets/hellosmile-team-id.webp" width="400" height="534" alt="A HelloSmile team ID card beside a Buizel plush" data-i18n-attr="alt:photos.hellosmile-team-id.alt" loading="lazy" decoding="async">
                             <figcaption>
                                 <a class="photo-title" href="https://hello.globalfurry.tv/" target="_blank" rel="noopener"><span data-i18n="photos.hellosmile-team-id.caption">HelloSmile Team ID with Buizel plush</span> <span data-icon="external-link"></span> <span class="visually-hidden" data-i18n="photos.source-hellospot">(HelloSpot, opens in a new tab)</span></a>
                                 <span class="photo-credit" data-i18n="photos.credit" data-i18n-params='{"name":"GFTV"}'>Photo: GFTV</span>
@@ -291,7 +297,7 @@
                 <ul class="con-list week-list" id="weekUpcoming"></ul>
                 <p class="muted hidden" id="weekError" data-i18n="week.error">This week's furcons could not be loaded. You can try again under Browse furcons.</p>
                 <div class="mascot-empty glass-card hidden" id="weekEmpty">
-                    <img class="mascot-empty-image" src="/images/hellosmile-256.webp" alt="" width="112" height="112" decoding="async" loading="lazy">
+                    <img class="mascot-empty-image" data-src="/images/hellosmile-256.webp" alt="" width="112" height="112" decoding="async" loading="lazy">
                     <div class="mascot-empty-text">
                         <p class="mascot-empty-title" data-i18n="week.empty-title">A quiet week</p>
                         <p data-i18n="week.empty">No furcons on now or starting in the next 7 days.</p>
