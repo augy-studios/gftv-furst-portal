@@ -692,4 +692,8 @@ html { scroll-padding-top: 7rem; scroll-padding-bottom: 4rem; }
   .not-found-mascot { width: 96px; height: 96px; }
   .not-found-code { font-size: 3.25rem; }
   .not-found-actions .btn { flex: 1 1 100%; justify-content: center; }
+  /* On a phone the search box gets the full width, with Search below it, so
+     its placeholder is not cut off. */
+  .not-found-search-row { flex-direction: column; }
+  .not-found-search-row .btn { justify-content: center; }
 }
