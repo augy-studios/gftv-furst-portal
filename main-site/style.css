@@ -573,6 +573,13 @@ body { display: flex; flex-direction: column; min-height: 100dvh; }
 .brand:link, .brand:visited { color: var(--text); }
 .brand img { width: 32px; height: 32px; flex: none; border-radius: var(--radius-sm); }
 .brand span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The header shows the full name on wider screens and the short one on
+   phones and small tablets, where the full name would crowd the buttons. */
+.brand .brand-long { display: none; }
+@media (min-width: 768px) {
+  .brand .brand-short { display: none; }
+  .brand .brand-long { display: inline; }
+}
 .header-actions { display: flex; align-items: center; gap: 0.25rem; flex: none; }
 
 /* language switcher, see i18n-retrofit-spec.md 7 and 8 */
