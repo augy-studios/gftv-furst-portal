@@ -205,3 +205,45 @@ test('limits: at most eight, countries and regions capped, spare room goes back'
 test('a query that matches nothing gives no groups', () => {
   assert.deepEqual(rankSuggestions('zzzz', sourcesFor('en')), { groups: [], total: 0 });
 });
+
+test('acronyms: the first letters of the words find a furcon', async () => {
+  const { findMatch, nameAcronyms, acronymQuery, MATCH_TIERS } = await import('../js/suggest.js');
+  // The whole acronym, with words written together split at their capitals.
+  assert.deepEqual(findMatch('Midwest FurFest', 'mff'), {
+    tier: MATCH_TIERS.acronym,
+    ranges: [{ start: 0, end: 1 }, { start: 8, end: 9 }, { start: 11, end: 12 }],
+  });
+  assert.equal(findMatch('NordicFuzzCon', 'nfc').tier, MATCH_TIERS.acronym);
+  assert.equal(findMatch('Furry Weekend Atlanta', 'fwa').tier, MATCH_TIERS.acronym);
+  // The start of an acronym is the weakest match.
+  assert.equal(findMatch('Midwest FurFest', 'mf').tier, MATCH_TIERS.acronymStart);
+  // Small words may be left out, and dots or spaces in the query do not matter.
+  assert.equal(findMatch('Once Upon A Fur Con', 'oufc').tier, MATCH_TIERS.acronym);
+  assert.equal(findMatch('Once Upon A Fur Con', 'ouafc').tier, MATCH_TIERS.acronym);
+  assert.equal(findMatch('Furs Upon Malaysia', 'f.u.m.').tier, MATCH_TIERS.acronym);
+  // Text that is in the name itself still wins over an acronym.
+  assert.equal(findMatch('Malaysia', 'mal').tier, MATCH_TIERS.start);
+  // Years and other numbers are not part of an acronym, and neither are
+  // names in other scripts.
+  assert.deepEqual(nameAcronyms('Furry Fiesta 2027').map((variant) => variant.letters), ['ff']);
+  assert.deepEqual(nameAcronyms('栖兽亭'), []);
+  // One letter, or a query with other characters, is never an acronym search.
+  assert.equal(acronymQuery('m'), '');
+  assert.equal(acronymQuery('mf!'), '');
+  assert.equal(findMatch('Midwest FurFest', 'xyz'), null);
+});
+
+test('acronyms: an exact acronym ranks above a match inside another name', async () => {
+  const { rankSuggestions } = await import('../js/suggest.js');
+  const sources = {
+    locale: 'en',
+    countries: [],
+    regions: [],
+    cons: [
+      { id: '2027-aaaaaaaaaa', name: 'Comfyfest', series: 'comfyfest', year: 2027, country: 'us' },
+      { id: '2027-bbbbbbbbbb', name: 'Midwest FurFest', series: 'midwest furfest', year: 2027, country: 'us' },
+    ],
+  };
+  const result = rankSuggestions('mff', sources);
+  assert.equal(result.groups[0].items[0].label, 'Midwest FurFest');
+});

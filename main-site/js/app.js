@@ -29,7 +29,7 @@ import { renderCalendar, setCalendarMonth } from './calendar.js';
 import { openCon, closeCon, refreshCon } from './detail.js';
 import { renderSpotlight } from './spotlight.js';
 import { initPhotoStrip } from './photos.js';
-import { initSearchSuggestions } from './suggest.js';
+import { initSearchSuggestions, acronymMatch } from './suggest.js';
 import { startBlobImages } from './blob-image.js';
 import { initSectionLinks, settleArrivalSection } from './section-links.js';
 
@@ -96,13 +96,19 @@ function haystack(con) {
   return text;
 }
 
-// True when every typed word appears somewhere in the con's searchable text.
+// True when every typed word appears somewhere in the con's searchable text,
+// or is (the start of) the con's acronym: "mff" finds Midwest FurFest.
 function matchesQuery(con, tokens) {
   if (!tokens.length) {
     return true;
   }
   const text = haystack(con);
-  return tokens.every((token) => text.includes(token));
+  return tokens.every((token) => {
+    if (text.includes(token)) {
+      return true;
+    }
+    return acronymMatch(con.name, token) !== null;
+  });
 }
 
 // Upcoming: still on or ahead of today. A con with no date counts when its year

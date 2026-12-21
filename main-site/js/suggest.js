@@ -26,7 +26,11 @@ export const SUGGESTION_LIMITS = { total: 8, countries: 3, regions: 2 };
 // Match strength, best first: the text starts with the query, a word in it
 // starts with the query, the query is somewhere inside it, or (for a query of
 // several words) every word is somewhere inside it.
-export const MATCH_TIERS = { start: 0, wordStart: 1, inside: 2, allWords: 3 };
+// How strongly a text matches, strongest first. An acronym is the first
+// letters of the name's words: "mff" is exactly the acronym of Midwest FurFest,
+// so it ranks with the word starts, while "mf" only begins that acronym and is
+// the weakest match of all.
+export const MATCH_TIERS = { start: 0, wordStart: 1, acronym: 2, inside: 3, allWords: 4, acronymStart: 5 };
 
 // Scripts where one character is already a meaningful word or syllable, so a
 // single typed character is enough to start suggesting. Latin and the other
@@ -157,8 +161,10 @@ function mergeRanges(ranges) {
 
 // How well a text matches an already normalised query. Returns { tier, ranges }
 // where ranges are the parts of the original text to show in bold, or null when
-// it does not match. A query of several words that is not found whole still
-// matches when every word is in the text (the weakest tier).
+// it does not match. Strongest first: the query at the start of the text or of
+// a word; the query being the text's whole acronym ("mff" for Midwest FurFest);
+// the query anywhere inside; every word of a query of several words somewhere
+// in the text; and last, the query being the start of the text's acronym.
 export function findMatch(text, normalisedQuery) {
   if (!text || !normalisedQuery) {
     return null;
@@ -166,12 +172,35 @@ export function findMatch(text, normalisedQuery) {
   const original = String(text);
   const map = foldWithMap(original);
   const whole = bestPosition(map.folded, normalisedQuery);
+  if (whole && whole.tier !== MATCH_TIERS.inside) {
+    return {
+      tier: whole.tier,
+      ranges: [originalRange(map, original, whole.position, normalisedQuery.length)],
+    };
+  }
+  const acronym = acronymMatch(original, normalisedQuery);
+  if (acronym && acronym.exact) {
+    return { tier: MATCH_TIERS.acronym, ranges: acronym.ranges };
+  }
   if (whole) {
     return {
       tier: whole.tier,
       ranges: [originalRange(map, original, whole.position, normalisedQuery.length)],
     };
   }
+  const allWords = allWordsMatch(original, map, normalisedQuery);
+  if (allWords) {
+    return allWords;
+  }
+  if (acronym) {
+    return { tier: MATCH_TIERS.acronymStart, ranges: acronym.ranges };
+  }
+  return null;
+}
+
+// The weak match for a query of several words: every word is somewhere in the
+// text, in any order. Returns { tier, ranges } or null.
+function allWordsMatch(original, map, normalisedQuery) {
   const words = normalisedQuery.split(' ').filter(Boolean);
   if (words.length < 2) {
     return null;
@@ -185,6 +214,117 @@ export function findMatch(text, normalisedQuery) {
     ranges.push(originalRange(map, original, found.position, word.length));
   }
   return { tier: MATCH_TIERS.allWords, ranges: mergeRanges(ranges) };
+}
+
+// ---------------------------------------------------------------------------
+// Acronyms (no DOM)
+// ---------------------------------------------------------------------------
+
+// Small words that acronyms often leave out: "Once Upon A Fur Con" is OUFC.
+const ACRONYM_SKIPPED_WORDS = new Set(['a', 'an', 'and', 'the', 'of', 'in', 'on', 'at', 'de', 'del', 'la', 'el', 'y']);
+
+// A word of Latin letters (with accents) or digits, for acronyms. Names in
+// Chinese and other scripts have no acronym of this kind.
+const ACRONYM_WORD = /[\p{Script=Latin}\p{N}]+/gu;
+
+// Where a word written together splits into two: a capital that follows a
+// small letter, as in FurFest or NordicFuzzCon.
+const CAMEL_CASE_BREAK = /(?<=\p{Ll})(?=\p{Lu})/u;
+
+// The fewest letters an acronym search needs, so one letter never matches
+// every name that starts with it.
+const SHORTEST_ACRONYM_QUERY = 2;
+
+const acronymCache = new Map();
+const ACRONYM_CACHE_LIMIT = 5000;
+
+// The acronyms of a name, each as its letters (folded: lower case, no accents)
+// with the place in the name each letter comes from. "Midwest FurFest" gives
+// "mff"; "Once Upon A Fur Con" gives both "ouafc" and, without its small
+// words, "oufc". Words that are only digits (a year, a number) are left out.
+export function nameAcronyms(name) {
+  const original = String(name);
+  if (acronymCache.has(original)) {
+    return acronymCache.get(original);
+  }
+  const words = [];
+  for (const found of original.matchAll(ACRONYM_WORD)) {
+    if (/^\p{N}+$/u.test(found[0])) {
+      continue;
+    }
+    let offset = found.index;
+    for (const piece of found[0].split(CAMEL_CASE_BREAK)) {
+      words.push({ text: piece, start: offset });
+      offset += piece.length;
+    }
+  }
+  const variants = [];
+  const allWords = acronymOf(words);
+  if (allWords.letters.length >= SHORTEST_ACRONYM_QUERY) {
+    variants.push(allWords);
+  }
+  const mainWords = words.filter((word) => !ACRONYM_SKIPPED_WORDS.has(word.text.toLowerCase()));
+  if (mainWords.length !== words.length) {
+    const shorter = acronymOf(mainWords);
+    if (shorter.letters.length >= SHORTEST_ACRONYM_QUERY) {
+      variants.push(shorter);
+    }
+  }
+  if (acronymCache.size >= ACRONYM_CACHE_LIMIT) {
+    acronymCache.clear();
+  }
+  acronymCache.set(original, variants);
+  return variants;
+}
+
+// The first letters of a list of words, folded, with where each one is.
+function acronymOf(words) {
+  let letters = '';
+  const positions = [];
+  for (const word of words) {
+    const firstLetter = Array.from(word.text)[0];
+    letters += firstLetter.normalize('NFD').replace(COMBINING_MARKS, '').toLowerCase();
+    positions.push({ start: word.start, end: word.start + firstLetter.length });
+  }
+  return { letters, positions };
+}
+
+// The query as an acronym: its letters with spaces and dots taken out
+// ("M.F.F." and "m f f" both become "mff"), or '' when it has anything else,
+// or is too short.
+export function acronymQuery(normalisedQuery) {
+  const letters = String(normalisedQuery).replace(/[\s.]+/g, '');
+  if (letters.length < SHORTEST_ACRONYM_QUERY) {
+    return '';
+  }
+  if (!/^[\p{Script=Latin}\p{N}]+$/u.test(letters)) {
+    return '';
+  }
+  return letters;
+}
+
+// How a query matches a name's acronym: { exact, ranges } when the query is the
+// whole acronym (exact true) or its start (exact false), with the matched first
+// letters to show in bold; or null.
+export function acronymMatch(name, normalisedQuery) {
+  const letters = acronymQuery(normalisedQuery);
+  if (letters === '') {
+    return null;
+  }
+  let startMatch = null;
+  for (const variant of nameAcronyms(name)) {
+    if (!variant.letters.startsWith(letters)) {
+      continue;
+    }
+    const ranges = variant.positions.slice(0, letters.length);
+    if (variant.letters === letters) {
+      return { exact: true, ranges };
+    }
+    if (startMatch === null) {
+      startMatch = { exact: false, ranges };
+    }
+  }
+  return startMatch;
 }
 
 // ---------------------------------------------------------------------------
