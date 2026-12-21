@@ -778,24 +778,23 @@ button.text-link { padding: 0; }
 .badge svg { width: 12px; height: 12px; }
 
 /* Status colours: the fills are the ones the GFTV FURST Google Sheet uses in
-   its legend, the same in light and dark mode. The text on each is black or
-   white, whichever reads better on that fill (4.5:1 or more): the sheet puts
-   white on most of them, which is too faint on the small pills here. */
+   its legend, the same in light and dark mode, with the sheet's own text
+   colour on each: white on every status but Deferred, which has black. */
 :root {
   --status-to-hold: #4285f4;
-  --status-to-hold-text: #000000;
+  --status-to-hold-text: #ffffff;
   --status-deferred: #fbbc04;
   --status-deferred-text: #000000;
   --status-cancelled: #ea4335;
-  --status-cancelled-text: #000000;
+  --status-cancelled-text: #ffffff;
   --status-completed: #16ae1a;
-  --status-completed-text: #000000;
+  --status-completed-text: #ffffff;
   --status-ongoing: #674ea7;
   --status-ongoing-text: #ffffff;
   --status-closed: #000000;
   --status-closed-text: #ffffff;
   --status-incoming: #46bdc6;
-  --status-incoming-text: #000000;
+  --status-incoming-text: #ffffff;
 }
 
 /* Status badges: one class per statusSlug(), in the sheet's colours (above).

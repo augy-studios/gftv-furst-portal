@@ -121,7 +121,12 @@ function isUpcoming(con) {
 }
 
 // The year filter: everything, only what is still ahead, or one chosen year.
+// The calendar shows every year (its own month buttons pick the time), so there
+// the year menu only jumps to a year and filters nothing.
 function matchesYear(con) {
+  if (state.view === 'calendar') {
+    return true;
+  }
   if (state.year === 'all') {
     return true;
   }
@@ -167,7 +172,10 @@ function hasActiveFilters() {
   if (state.query) {
     return true;
   }
-  if (state.year !== 'upcoming' || state.country !== 'all') {
+  if (state.country !== 'all') {
+    return true;
+  }
+  if (state.view === 'list' && state.year !== 'upcoming') {
     return true;
   }
   if (state.followingOnly) {
@@ -585,9 +593,47 @@ function renderBrowse() {
       }
     }
   } else {
-    renderCalendar(elementById('calendarView'), cons, { today, onOpen: openFromUi });
+    const range = monthRange(data.cons, today);
+    renderCalendar(elementById('calendarView'), cons, {
+      today,
+      onOpen: openFromUi,
+      firstMonth: range.firstMonth,
+      lastMonth: range.lastMonth,
+    });
   }
   syncFollowButtons();
+}
+
+// The calendar never goes back before this month: the sheet's history starts in
+// January 2020, and a stray older date must not stretch the calendar back.
+const EARLIEST_CALENDAR_MONTH = '2020-01';
+
+// The months ('YYYY-MM') the calendar's buttons stop at: January 2020 at the
+// start, and at the end the last month any con with dates reaches, or this
+// month if that is later, so Today always works (null when no con has dates,
+// which leaves the end open).
+function monthRange(cons, todayIso) {
+  let lastMonth = null;
+  for (const con of cons) {
+    if (!con.start) {
+      continue;
+    }
+    let endMonth = con.start.slice(0, 7);
+    if (con.end && con.end.slice(0, 7) > endMonth) {
+      endMonth = con.end.slice(0, 7);
+    }
+    if (lastMonth === null || endMonth > lastMonth) {
+      lastMonth = endMonth;
+    }
+  }
+  const thisMonth = todayIso.slice(0, 7);
+  if (lastMonth !== null && lastMonth < thisMonth) {
+    lastMonth = thisMonth;
+  }
+  if (lastMonth !== null && lastMonth < EARLIEST_CALENDAR_MONTH) {
+    lastMonth = EARLIEST_CALENDAR_MONTH;
+  }
+  return { firstMonth: EARLIEST_CALENDAR_MONTH, lastMonth };
 }
 
 const RELATIVE_UNITS = [['day', 86400], ['hour', 3600], ['minute', 60]];
@@ -884,7 +930,9 @@ function suggestionContextKey() {
     follows = getFollows();
   }
   const statuses = [...state.statuses].sort();
-  return JSON.stringify([getLocale(), today, state.year, state.country, statuses, state.followingOnly, follows]);
+  // The view is part of the key because the calendar ignores the year filter,
+  // so the same filters give different pools in the list and the calendar.
+  return JSON.stringify([getLocale(), today, state.view, state.year, state.country, statuses, state.followingOnly, follows]);
 }
 
 // The suggestion list under the search box (js/suggest.js). A country sets

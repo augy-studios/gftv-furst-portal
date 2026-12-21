@@ -40,16 +40,16 @@ const COLOURS = {
 };
 
 // The status pill's colours per status slug: the Google Sheet's status
-// colours, with black or white text as on the site (the --status-* colours in
+// colours and text colours, as on the site (the --status-* colours in
 // style.css). Closed is black, so it gets a light edge on the dark card.
 const STATUS_COLOURS = {
-  'to-hold': { background: '#4285f4', text: '#000000' },
+  'to-hold': { background: '#4285f4', text: '#ffffff' },
   deferred: { background: '#fbbc04', text: '#000000' },
-  cancelled: { background: '#ea4335', text: '#000000' },
-  completed: { background: '#16ae1a', text: '#000000' },
+  cancelled: { background: '#ea4335', text: '#ffffff' },
+  completed: { background: '#16ae1a', text: '#ffffff' },
   ongoing: { background: '#674ea7', text: '#ffffff' },
   closed: { background: '#000000', text: '#ffffff', edge: '#8b94a1' },
-  incoming: { background: '#46bdc6', text: '#000000' },
+  incoming: { background: '#46bdc6', text: '#ffffff' },
   other: { background: '#c8ced6', text: '#23272e' },
 };
 

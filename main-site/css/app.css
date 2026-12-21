@@ -329,6 +329,7 @@ html { scroll-padding-top: 7rem; scroll-padding-bottom: 4rem; }
 .cal-nav { display: flex; gap: 0.25rem; }
 .cal-title { flex: 1 1 auto; font-size: 1.125rem; font-weight: 700; text-align: center; }
 .cal-step { background: var(--surface-active); border: 1px solid var(--border); }
+.cal-step[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
 
 .cal-grid {
   border: 1px solid var(--border);

@@ -72,7 +72,8 @@ function indexByDay(cons, firstDay, lastDay) {
 }
 
 // Draw (or redraw) the calendar into a container.
-// options: { month: 'YYYY-MM' (first draw only), today, onSelectDay(iso), onOpen(id) }
+// options: { month: 'YYYY-MM' (first draw only), today, onSelectDay(iso), onOpen(id),
+//   firstMonth and lastMonth: 'YYYY-MM' ends the month buttons stop at (optional) }
 // The month, selected day and focus live in the state kept for this container, so
 // calling this again after a filter change keeps the reader where they were.
 export function renderCalendar(container, cons, options = {}) {
@@ -105,6 +106,7 @@ function todayFrom(options) {
 // and swap it into the container. Everything is rebuilt each time because the
 // grid is small and this keeps the state and the screen from drifting apart.
 function draw(container, state, locale, today) {
+  state.month = clampMonth(state.month, state.options);
   const { month, cons } = state;
   const first = parseDay(`${month}-01`);
   const offset = mondayIndex(first);
@@ -133,6 +135,10 @@ function draw(container, state, locale, today) {
   shell.title.textContent = formatMonth(month, locale);
   shell.previousButton.setAttribute('aria-label', translate('cal.prev'));
   shell.nextButton.setAttribute('aria-label', translate('cal.next'));
+  // At either end of the data the step button is marked unavailable. It stays
+  // focusable (aria-disabled, not disabled) so keyboard focus is not lost.
+  shell.previousButton.setAttribute('aria-disabled', String(isOutOfRange(shiftMonth(month, -1), state.options)));
+  shell.nextButton.setAttribute('aria-disabled', String(isOutOfRange(shiftMonth(month, 1), state.options)));
   shell.todayButton.textContent = translate('cal.today');
 
   // Weekday names, Monday first. 2024-01-01 was a Monday.
@@ -237,7 +243,11 @@ function navButton(iconName, handler) {
 // Show the month before or after the current one. Focus is cleared so the grid
 // picks a sensible tab stop for the new month.
 function goToMonth(container, state, step) {
-  state.month = shiftMonth(state.month, step);
+  const wanted = shiftMonth(state.month, step);
+  if (isOutOfRange(wanted, state.options)) {
+    return;
+  }
+  state.month = wanted;
   state.focus = null;
   state.refocus = false;
   draw(container, state, getLocale(), todayFrom(state.options));
@@ -353,12 +363,49 @@ function onKey(event, container, state, locale, today) {
       return;
   }
   event.preventDefault();
+  // Past either end of the data the focus stays where it is, unless the day
+  // is drawn in this grid (the days of the next or last month that fill the
+  // first and last weeks), which the mouse can reach too.
+  const targetIsDrawn = container.querySelector(`[data-day="${target}"]`) !== null;
+  if (!targetIsDrawn && isOutOfRange(monthOf(target), state.options)) {
+    return;
+  }
   state.focus = target;
   state.refocus = true;
   if (monthOf(target) !== state.month) {
     state.month = monthOf(target);
   }
   draw(container, state, locale, today);
+}
+
+// True when a month ('YYYY-MM') is before options.firstMonth or after
+// options.lastMonth. With no ends given, every month is in range.
+function isOutOfRange(month, options) {
+  if (!options) {
+    return false;
+  }
+  if (options.firstMonth && month < options.firstMonth) {
+    return true;
+  }
+  if (options.lastMonth && month > options.lastMonth) {
+    return true;
+  }
+  return false;
+}
+
+// A month moved inside options.firstMonth and options.lastMonth, for a month
+// set from outside (the year menu, an old saved state) that is past an end.
+function clampMonth(month, options) {
+  if (!options) {
+    return month;
+  }
+  if (options.firstMonth && month < options.firstMonth) {
+    return options.firstMonth;
+  }
+  if (options.lastMonth && month > options.lastMonth) {
+    return options.lastMonth;
+  }
+  return month;
 }
 
 // The same day number one month later or earlier, clamped to that month's length.
