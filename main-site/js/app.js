@@ -214,9 +214,18 @@ function buildYearSelect(data) {
   );
   select.value = state.year;
   if (select.value !== state.year) {
-    state.year = 'upcoming';
-    select.value = 'upcoming';
+    state.year = defaultYearFor(state.view);
+    select.value = state.year;
   }
+}
+
+// The Year menu's starting choice for a view: "Upcoming" for the list, which
+// it filters, and "All years" for the calendar, which shows every year.
+function defaultYearFor(view) {
+  if (view === 'calendar') {
+    return 'all';
+  }
+  return 'upcoming';
 }
 
 // One filter chip per status that actually occurs in the data.
@@ -306,9 +315,15 @@ function syncToolbarState() {
 // device (unless persist is false, used for the first draw), and focus moves to
 // the tab when the keyboard changed it.
 function setView(view, { focus = false, persist = true } = {}) {
+  const previousView = state.view;
   state.view = 'list';
   if (view === 'calendar') {
     state.view = 'calendar';
+  }
+  // A Year menu still on the old view's default moves to the new view's
+  // default; a year the reader picked stays picked.
+  if (state.year === defaultYearFor(previousView)) {
+    state.year = defaultYearFor(state.view);
   }
   if (persist) {
     try { localStorage.setItem(VIEW_KEY, state.view); } catch { /* not remembered */ }
@@ -868,7 +883,7 @@ function render() {
 function clearFilters() {
   state.query = '';
   elementById('searchInput').value = '';
-  state.year = 'upcoming';
+  state.year = defaultYearFor(state.view);
   state.country = 'all';
   state.statuses.clear();
   state.followingOnly = false;
@@ -1255,8 +1270,9 @@ function start() {
   wireToolbar();
   wireFreshness();
 
-  state.view = readInitialView();
-  setView(state.view, { persist: false });
+  // state.view starts as 'list' and state.year as the list's default, so a
+  // calendar remembered from last time switches the Year menu to its default.
+  setView(readInitialView(), { persist: false });
 
   onData(() => {
     haystacks.clear();
