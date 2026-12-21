@@ -777,9 +777,30 @@ button.text-link { padding: 0; }
 .badge.brand { background: color-mix(in srgb, var(--brand-dark) 16%, transparent); color: var(--brand-text); border-color: transparent; }
 .badge svg { width: 12px; height: 12px; }
 
-/* Status badges: one class per statusSlug(). Every pair is a status token on
-   a 14% tint of itself, which the audit measures at 4.5:1 or better; the
-   neutral ones use the muted-strong text the audit allows on a nested surface. */
+/* Status colours: the fills are the ones the GFTV FURST Google Sheet uses in
+   its legend, the same in light and dark mode. The text on each is black or
+   white, whichever reads better on that fill (4.5:1 or more): the sheet puts
+   white on most of them, which is too faint on the small pills here. */
+:root {
+  --status-to-hold: #4285f4;
+  --status-to-hold-text: #000000;
+  --status-deferred: #fbbc04;
+  --status-deferred-text: #000000;
+  --status-cancelled: #ea4335;
+  --status-cancelled-text: #000000;
+  --status-completed: #16ae1a;
+  --status-completed-text: #000000;
+  --status-ongoing: #674ea7;
+  --status-ongoing-text: #ffffff;
+  --status-closed: #000000;
+  --status-closed-text: #ffffff;
+  --status-incoming: #46bdc6;
+  --status-incoming-text: #000000;
+}
+
+/* Status badges: one class per statusSlug(), in the sheet's colours (above).
+   A status the sheet does not have keeps the neutral muted-strong text on a
+   nested surface. */
 .status {
   display: inline-flex;
   align-items: center;
@@ -791,14 +812,25 @@ button.text-link { padding: 0; }
   background: var(--surface-active);
   color: var(--text-muted-strong);
 }
-.status-ongoing { background: var(--callout-ok-bg); color: var(--ok); }
-.status-completed { background: var(--surface-active); color: var(--text-muted-strong); }
-.status-incoming { background: color-mix(in srgb, var(--brand-dark) 16%, transparent); color: var(--brand-text); }
-.status-to-hold { background: var(--callout-warn-bg); color: var(--warn); }
-.status-deferred { background: var(--callout-warn-bg); color: var(--warn); }
-.status-cancelled { background: var(--callout-danger-bg); color: var(--danger); }
-.status-closed { background: var(--callout-danger-bg); color: var(--danger); }
+.status-to-hold { background: var(--status-to-hold); color: var(--status-to-hold-text); }
+.status-deferred { background: var(--status-deferred); color: var(--status-deferred-text); }
+.status-cancelled { background: var(--status-cancelled); color: var(--status-cancelled-text); }
+.status-completed { background: var(--status-completed); color: var(--status-completed-text); }
+.status-ongoing { background: var(--status-ongoing); color: var(--status-ongoing-text); }
+.status-closed { background: var(--status-closed); color: var(--status-closed-text); }
+.status-incoming { background: var(--status-incoming); color: var(--status-incoming-text); }
 .status-other { background: var(--surface-active); color: var(--text-muted-strong); }
+/* Black on a dark page needs an edge to show where the pill ends. */
+[data-mode="dark"] .status-closed { box-shadow: inset 0 0 0 1px var(--border-strong, var(--border)); }
+
+/* A small dot in a status's colour, as on the status filter chips. */
+.status-swatch {
+  display: inline-block;
+  flex: none;
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 50%;
+}
 
 /* callouts */
 .callout {

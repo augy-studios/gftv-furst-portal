@@ -215,13 +215,18 @@ function buildYearSelect(data) {
 function buildStatusChips(data) {
   const present = new Set(data.cons.map((con) => statusSlug(con.status)));
   const box = elementById('statusFilter');
-  box.replaceChildren(...STATUS_ORDER.filter((slug) => present.has(slug)).map((slug) => createElement('button', {
-    class: 'chip',
-    type: 'button',
-    'data-status': slug,
-    'aria-pressed': String(state.statuses.has(slug)),
-    text: translate(`status.${slug}`),
-  })));
+  box.replaceChildren(...STATUS_ORDER.filter((slug) => present.has(slug)).map((slug) => {
+    const chip = createElement('button', {
+      class: 'chip',
+      type: 'button',
+      'data-status': slug,
+      'aria-pressed': String(state.statuses.has(slug)),
+    });
+    // A dot in the status's colour from the sheet, so the chips double as a key.
+    const swatch = createElement('span', { class: `status-swatch status-${slug}`, 'aria-hidden': 'true' });
+    chip.append(swatch, createElement('span', { text: translate(`status.${slug}`) }));
+    return chip;
+  }));
 }
 
 // The label of the "no country" option, or the country's name for a code.

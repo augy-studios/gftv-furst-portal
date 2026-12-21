@@ -39,16 +39,17 @@ const COLOURS = {
   edge: '#464b52',
 };
 
-// The status pill's colours per status slug: the dark theme's status colours
-// (style.css) as a solid pill, so it reads at preview size.
+// The status pill's colours per status slug: the Google Sheet's status
+// colours, with black or white text as on the site (the --status-* colours in
+// style.css). Closed is black, so it gets a light edge on the dark card.
 const STATUS_COLOURS = {
-  ongoing: { background: '#6ee7a0', text: '#0f2a1c' },
-  incoming: { background: '#cfe0f0', text: '#1a2a3a' },
-  'to-hold': { background: '#fbbf24', text: '#2e2000' },
-  deferred: { background: '#fbbf24', text: '#2e2000' },
-  cancelled: { background: '#ff8a80', text: '#2a0f0e' },
-  closed: { background: '#ff8a80', text: '#2a0f0e' },
-  completed: { background: '#c8ced6', text: '#23272e' },
+  'to-hold': { background: '#4285f4', text: '#000000' },
+  deferred: { background: '#fbbc04', text: '#000000' },
+  cancelled: { background: '#ea4335', text: '#000000' },
+  completed: { background: '#16ae1a', text: '#000000' },
+  ongoing: { background: '#674ea7', text: '#ffffff' },
+  closed: { background: '#000000', text: '#ffffff', edge: '#8b94a1' },
+  incoming: { background: '#46bdc6', text: '#000000' },
   other: { background: '#c8ced6', text: '#23272e' },
 };
 
@@ -206,11 +207,11 @@ function statusPill(facts) {
   if (!colours) {
     colours = STATUS_COLOURS.other;
   }
-  return element(
-    'div',
-    { display: 'flex', padding: '8px 28px', borderRadius: 999, background: colours.background, color: colours.text, fontSize: 34 },
-    facts.statusLabel
-  );
+  const pillStyle = { display: 'flex', padding: '8px 28px', borderRadius: 999, background: colours.background, color: colours.text, fontSize: 34 };
+  if (colours.edge) {
+    pillStyle.border = `2px solid ${colours.edge}`;
+  }
+  return element('div', pillStyle, facts.statusLabel);
 }
 
 // The card as satori elements. Pure, so the layout can be tested without
