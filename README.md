@@ -369,7 +369,10 @@ npm run check-i18n
 
 `npm run dev` serves the site with the same security headers as production
 and answers `/api/furcons` from the fixture in `main-site/tests/fixtures/`,
-so the list, calendar and details work offline from Supabase. Notifications
+so the list, calendar and details work offline from Supabase. Share links
+(`/con/<id>`) and their preview cards (`/api/og`) are served from the same
+fixture, so `http://localhost:4173/con/2026-9078eed44e` shows a con's preview
+tags, and the `og:image` address in them opens its card. Notifications
 need the real services.
 
 ## Code style

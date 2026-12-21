@@ -20,6 +20,7 @@ import { icon, hydrateIcons, flag } from './icons.js';
 import { countryName, intlLocale, safeCountry } from './format.js';
 import { getFollows } from './follows.js';
 import { getData } from './data.js';
+import { PUSH_STAGES, stageError, isRetryableSubscribeError, isRefusedSubscription, pushProblemSuffix, describeError } from './push-errors.js';
 
 const API = '/api';
 const DEVICE_KEY = 'gftv-furst.device';
@@ -47,10 +48,15 @@ const REGION_GROUPS = { digest: 'digestRegions', new: 'newRegions' };
 let body = null;
 let config = null; // /api/config answer, or null until it arrives
 let configFailed = false;
+let configLoading = null; // the /api/config request under way, or null
 let state = loadState();
 let statusMessage = null; // { text, tone: '' | 'bad' | 'good' } shown in the status line
 let busy = false;
 let syncTimer = null;
+// Sends of the device that may run in the background (the sync timer, the Telegram
+// check, the resync on load) and are still under way. enablePush waits for them, so two flows never subscribe
+// or send the device at the same time.
+const backgroundSends = new Set();
 let linkPoll = null;
 let linkStarted = 0;
 let fallbackDeviceId = null;
@@ -186,10 +192,22 @@ function configSection(data, name) {
 }
 
 // Loads /api/config once. Failure is remembered in configFailed so the panel can say so.
-async function loadConfig() {
+// Calls made while a load is under way share it, so the bell and the push switch
+// tapped together make one request.
+function loadConfig() {
   if (config) {
-    return config;
+    return Promise.resolve(config);
   }
+  if (!configLoading) {
+    configLoading = fetchConfig().finally(() => {
+      configLoading = null;
+    });
+  }
+  return configLoading;
+}
+
+// Fetches /api/config and keeps the parts the panel uses.
+async function fetchConfig() {
   try {
     const data = await api('GET', '/config');
     const push = configSection(data, 'push');
@@ -259,12 +277,28 @@ function pushProblem() {
   return null;
 }
 
-// navigator.serviceWorker.ready never settles if registration failed, so it gets a limit.
+// navigator.serviceWorker.ready never settles if registration or the install failed (for
+// example in a private window, when the browser blocks site data, or when a precached
+// file could not be fetched on a weak connection), so it gets a limit. A failure
+// here carries the "worker" stage so the panel can say what happened.
 function readyRegistration() {
+  let timer = null;
   const timeout = new Promise((ignored, reject) => {
-    setTimeout(() => reject(new Error('service worker not ready')), SERVICE_WORKER_WAIT_MILLISECONDS);
+    timer = setTimeout(() => {
+      reject(stageError(PUSH_STAGES.worker, new Error(`service worker not ready after ${SERVICE_WORKER_WAIT_MILLISECONDS} ms`)));
+    }, SERVICE_WORKER_WAIT_MILLISECONDS);
   });
-  return Promise.race([navigator.serviceWorker.ready, timeout]);
+  const ready = navigator.serviceWorker.ready.then(
+    (registration) => {
+      clearTimeout(timer);
+      return registration;
+    },
+    (cause) => {
+      clearTimeout(timer);
+      throw stageError(PUSH_STAGES.worker, cause);
+    }
+  );
+  return Promise.race([ready, timeout]);
 }
 
 // Converts the server's base64url VAPID key into the bytes the browser wants.
@@ -281,24 +315,90 @@ function bytesToBase64Url(bytes) {
     .replace(/=+$/, '');
 }
 
-// True when an existing subscription was made with the server's current key.
-// When either key is unknown there is nothing to compare, so it counts as the same.
-function usesServerKey(subscription, serverKey) {
+// Compares an existing subscription's key with the server's current key. Answers
+// 'same', 'different', or 'unknown' when either key is missing. A key that cannot be
+// read (an unexpected type) counts as different, so the subscription is made again
+// rather than kept with a key that may be wrong.
+function compareServerKey(subscription, serverKey) {
   let currentKey = null;
   if (subscription.options) {
     currentKey = subscription.options.applicationServerKey;
   }
   if (!serverKey || !currentKey) {
-    return true;
+    return 'unknown';
   }
-  return bytesToBase64Url(currentKey) === serverKey.replace(/=+$/, '');
+  try {
+    if (bytesToBase64Url(currentKey) === serverKey.replace(/=+$/, '')) {
+      return 'same';
+    }
+    return 'different';
+  } catch {
+    return 'different';
+  }
+}
+
+// True when an existing subscription can be kept: it was made with the server's
+// current key, or there is nothing to compare, which counts as the same.
+function usesServerKey(subscription, serverKey) {
+  return compareServerKey(subscription, serverKey) !== 'different';
+}
+
+// Asks the browser's push service for a new subscription. A rejection carries the
+// "subscribe" stage, with the browser's own error (AbortError, NotAllowedError and
+// so on) kept as its cause.
+async function subscribeOnce(registration, serverKey) {
+  try {
+    return await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(serverKey) });
+  } catch (cause) {
+    throw stageError(PUSH_STAGES.subscribe, cause);
+  }
+}
+
+// Makes a new subscription. If the browser refuses with InvalidStateError or AbortError
+// while an old subscription is still there (often one made with another key), the old
+// one is dropped and the browser is asked once more. A subscription known to use the
+// server's key (for example one another flow has just made) is kept and returned
+// instead; one whose key can't be read is still dropped, as it may be the cause.
+async function subscribeWithRetry(registration, serverKey) {
+  try {
+    return await subscribeOnce(registration, serverKey);
+  } catch (error) {
+    if (!isRetryableSubscribeError(error.cause)) {
+      throw error;
+    }
+    let leftover = null;
+    try {
+      leftover = await registration.pushManager.getSubscription();
+    } catch {
+      // Nothing to read: give up with the first error.
+    }
+    if (!leftover) {
+      throw error;
+    }
+    if (compareServerKey(leftover, serverKey) === 'same') {
+      console.warn('push subscribe failed, keeping the subscription that already uses the server key:', describeError(error));
+      return leftover;
+    }
+    console.warn('push subscribe failed, retrying without the old subscription:', describeError(error));
+    try {
+      await leftover.unsubscribe();
+    } catch (unsubscribeError) {
+      console.warn('unsubscribe before retry failed:', describeError(unsubscribeError));
+    }
+    return subscribeOnce(registration, serverKey);
+  }
 }
 
 // This browser's subscription, made if there is none. A subscription made with another
 // key (the server's key changed) can't be reused, so it is dropped and made again.
 async function ensureSubscription() {
   const registration = await readyRegistration();
-  const existing = await registration.pushManager.getSubscription();
+  let existing = null;
+  try {
+    existing = await registration.pushManager.getSubscription();
+  } catch (cause) {
+    throw stageError(PUSH_STAGES.subscribe, cause);
+  }
   let serverKey = null;
   if (config) {
     serverKey = config.push.publicKey;
@@ -307,12 +407,17 @@ async function ensureSubscription() {
     if (usesServerKey(existing, serverKey)) {
       return existing;
     }
-    await existing.unsubscribe();
+    try {
+      await existing.unsubscribe();
+    } catch (unsubscribeError) {
+      // subscribeWithRetry drops it again if it is still in the way.
+      console.warn('unsubscribe of the old subscription failed:', describeError(unsubscribeError));
+    }
   }
   if (!serverKey) {
     throw new Error('no push key');
   }
-  return registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(serverKey) });
+  return subscribeWithRetry(registration, serverKey);
 }
 
 // Removes this browser's push subscription, if it has one.
@@ -349,7 +454,18 @@ async function putDevice() {
   if (state.push) {
     subscription = (await ensureSubscription()).toJSON();
   }
-  const response = await api('PUT', `/devices/${deviceId()}`, { subscription, prefs: serverPrefs(), locale: getLocale() });
+  let response = null;
+  try {
+    response = await api('PUT', `/devices/${deviceId()}`, { subscription, prefs: serverPrefs(), locale: getLocale() });
+  } catch (error) {
+    // A 400 bad_subscription means the server does not accept this browser's subscription
+    // (for example a push service it does not know), so it gets its own message. Any other
+    // 400 (a bad prefs field, an unreadable body) keeps the general one.
+    if (subscription && isRefusedSubscription(error)) {
+      error.stage = PUSH_STAGES.refused;
+    }
+    throw error;
+  }
   let linked = false;
   if (response) {
     linked = Boolean(response.telegramLinked);
@@ -370,38 +486,66 @@ async function putDevice() {
 }
 
 // What every change calls: PUT while anything is on, forget the device when nothing is.
+// The PUT is tracked, as the load-time resync sends it in the background.
 async function commit() {
   if (wanted()) {
-    return putDevice();
+    return trackedPutDevice();
   }
   return api('DELETE', `/devices/${deviceId()}`).catch(() => {});
 }
 
 // Sends the device again shortly after the last change, so a burst of clicks is one request.
+// While a button's action runs (busy), the send waits for another delay instead, so it
+// never runs alongside that action's own subscribe and send.
 function scheduleSync() {
   if (!wanted()) {
     return;
   }
   clearTimeout(syncTimer);
-  syncTimer = setTimeout(async () => {
-    // Everything may have been switched off during the delay: sending now would
-    // create a device record again.
-    if (!wanted()) {
+  syncTimer = setTimeout(() => {
+    syncTimer = null;
+    if (busy) {
+      scheduleSync();
       return;
     }
-    try {
-      await putDevice();
-      render();
-    } catch (error) {
-      console.warn('alerts sync failed:', error);
-      let problemKey = 'alerts.problem.failed';
-      if (error && error.status === 429) {
-        problemKey = 'alerts.problem.rate';
-      }
-      say(translate(problemKey), 'bad');
-      render();
-    }
+    syncNow();
   }, SYNC_DELAY);
+}
+
+// The send scheduleSync waits for. Never throws: a failure is shown in the panel.
+async function syncNow() {
+  // Everything may have been switched off during the delay: sending now would
+  // create a device record again.
+  if (!wanted()) {
+    return;
+  }
+  try {
+    await trackedPutDevice();
+    render();
+  } catch (error) {
+    console.warn('alerts sync failed:', describeError(error), error);
+    say(translate(`alerts.problem.${pushProblemSuffix(error)}`), 'bad');
+    render();
+  }
+}
+
+// putDevice, remembered in backgroundSends until it settles. Errors still reach the caller.
+function trackedPutDevice() {
+  const sending = putDevice();
+  const settled = sending.then(
+    () => {},
+    () => {}
+  );
+  backgroundSends.add(settled);
+  settled.then(() => {
+    backgroundSends.delete(settled);
+  });
+  return sending;
+}
+
+// Waits for the background sends already under way, if any. Never throws.
+async function waitForBackgroundSends() {
+  await Promise.all([...backgroundSends]);
 }
 
 // On load: refresh the server's copy and the subscription. A permission revoked in the
@@ -418,7 +562,7 @@ async function resync() {
   try {
     await commit();
   } catch (error) {
-    console.warn('alerts resync failed:', error);
+    console.warn('alerts resync failed:', describeError(error), error);
   }
   syncBell();
   render();
@@ -468,12 +612,10 @@ async function run(action) {
   try {
     await action();
   } catch (error) {
-    console.warn('alerts action failed:', error);
-    let problemKey = 'alerts.problem.failed';
-    if (error && error.status === 429) {
-      problemKey = 'alerts.problem.rate';
-    }
-    say(translate(problemKey), 'bad');
+    // The name and message (and the browser's own error, for push failures) are
+    // logged so the cause can be read in the console.
+    console.warn('alerts action failed:', describeError(error), error);
+    say(translate(`alerts.problem.${pushProblemSuffix(error)}`), 'bad');
   } finally {
     busy = false;
     if (statusMessage && statusMessage.text === workingText) {
@@ -500,10 +642,42 @@ function focusAfterAction(pressedId) {
   }
 }
 
-// Turns web push on: asks permission (from the click, so browsers allow the prompt),
-// subscribes, and tells the server. Rolls back if the server call fails.
+// Asks for notification permission straight away, inside the tap. Firefox shows the
+// prompt only while the tap still counts as a user gesture, so nothing may be awaited
+// before this call. Resolves to 'granted', 'denied' or 'default'.
+function askPermission() {
+  if (Notification.permission !== 'default') {
+    return Promise.resolve(Notification.permission);
+  }
+  const request = Notification.requestPermission();
+  if (request && typeof request.then === 'function') {
+    return request;
+  }
+  // Very old browsers answer through a callback and return nothing.
+  return Promise.resolve(Notification.permission);
+}
+
+// Turns web push on: asks permission first (synchronously in the click, so browsers
+// show the prompt), loads the config at the same time, subscribes, and tells the
+// server. Rolls back if subscribing or the server call fails.
 async function enablePush() {
-  await loadConfig();
+  const earlyProblem = pushProblem();
+  if (earlyProblem) {
+    say(translate(`alerts.problem.${earlyProblem}`), 'bad');
+    return;
+  }
+  const permissionRequest = askPermission();
+  const configRequest = loadConfig();
+  const permission = await permissionRequest;
+  await configRequest;
+  if (permission !== 'granted') {
+    let reasonKey = 'alerts.problem.dismissed';
+    if (permission === 'denied') {
+      reasonKey = 'alerts.problem.denied';
+    }
+    say(translate(reasonKey), 'bad');
+    return;
+  }
   const problem = pushProblem();
   if (problem) {
     say(translate(`alerts.problem.${problem}`), 'bad');
@@ -513,18 +687,10 @@ async function enablePush() {
     say(translate('alerts.problem.failed'), 'bad');
     return;
   }
-  let permission = Notification.permission;
-  if (permission === 'default') {
-    permission = await Notification.requestPermission();
-  }
-  if (permission !== 'granted') {
-    let reasonKey = 'alerts.problem.dismissed';
-    if (permission === 'denied') {
-      reasonKey = 'alerts.problem.denied';
-    }
-    say(translate(reasonKey), 'bad');
-    return;
-  }
+  // A background send that started before this tap must finish first, or it (sent
+  // without a subscription) could reach the server after this one. A send still
+  // waiting for its delay holds off until this action is done (see scheduleSync).
+  await waitForBackgroundSends();
   state.push = true;
   save();
   try {
@@ -630,6 +796,15 @@ async function unlinkTelegram() {
   say(translate('alerts.telegram.now-unlinked'));
 }
 
+// checkTelegram from a timer or an event, skipped while a button's action runs: that
+// action sends the device itself, and the next check comes soon after.
+function checkTelegramInBackground() {
+  if (busy) {
+    return;
+  }
+  checkTelegram();
+}
+
 // Asks the server whether the link went through, by sending the device again.
 async function checkTelegram() {
   if (!state.linking && !state.telegram) {
@@ -637,7 +812,7 @@ async function checkTelegram() {
   }
   const wasLinked = state.telegram;
   try {
-    await putDevice();
+    await trackedPutDevice();
   } catch {
     return;
   }
@@ -664,7 +839,7 @@ function startLinkPoll() {
   stopLinkPoll();
   linkPoll = setInterval(() => {
     if (!document.hidden) {
-      checkTelegram();
+      checkTelegramInBackground();
     }
   }, LINK_POLL_MILLISECONDS);
 }
@@ -1114,7 +1289,7 @@ export function initAlerts() {
         render();
       }
       // Back from Telegram in another tab: this is where the page learns it is linked.
-      checkTelegram();
+      checkTelegramInBackground();
     });
   }
 
@@ -1126,7 +1301,7 @@ export function initAlerts() {
   document.addEventListener('furst:data', () => render());
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && (state.linking || state.telegram)) {
-      checkTelegram();
+      checkTelegramInBackground();
     }
   });
   onChange(() => {

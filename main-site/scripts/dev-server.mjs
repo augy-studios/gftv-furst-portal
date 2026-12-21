@@ -1,11 +1,14 @@
 // A zero-dependency local server for the home page: node scripts/dev-server.mjs
 //
-// It serves main-site/ as Vercel would (clean URLs, /con/<id> falls back to the
-// home page, the same Content-Security-Policy) and answers the two API routes
-// the page needs from a fixture, so the page can be tried with no database:
+// It serves main-site/ as Vercel would (clean URLs, the same
+// Content-Security-Policy) and answers the API routes the page needs from a
+// fixture, so the page can be tried with no database:
 //   /api/furcons  from the fixture file (env FURST_FIXTURE), shaped like the real route
 //   /api/config   push off, Telegram on
+//   /con/<id>     the share page, through the real handler (api/share.js)
+//   /api/og       the con's preview card, through the real handler (api/og.js)
 // Any other /api path answers 503 JSON, like a route that is not configured.
+// Share pages point their card at SITE_URL, which defaults to this server here.
 //
 // PORT defaults to 4173.
 
@@ -28,6 +31,10 @@ function valueOrDefault(value, fallbackValue) {
 }
 
 const port = Number(valueOrDefault(process.env.PORT, 4173));
+// Share pages build absolute links on SITE_URL; locally they should point here.
+if (!process.env.SITE_URL) {
+  process.env.SITE_URL = `http://localhost:${port}`;
+}
 // The committed sample of the furcon table, used when FURST_FIXTURE is not set.
 const defaultFixturePath = fileURLToPath(new URL('../tests/fixtures/furcons-rows.json', import.meta.url));
 const fixturePath = valueOrDefault(process.env.FURST_FIXTURE, defaultFixturePath);
@@ -107,6 +114,29 @@ try {
   todayInSingapore = dates.todayInSingapore;
 } catch (error) {
   console.warn(`api/_lib not importable, using built-in equivalents (${error.message})`);
+}
+
+// The fixture row for a con id, or null; stands in for the database read of
+// the share page and the card.
+async function findFixtureRow(id) {
+  const row = rows.find((candidate) => candidate.id === id);
+  if (!row) {
+    return null;
+  }
+  return row;
+}
+
+// The real share page and card handlers, fed from the fixture. When they cannot
+// be loaded (for example before npm install), /con/<id> is the plain home page.
+let shareHandler = null;
+let cardHandler = null;
+try {
+  const share = await import(pathToFileURL(path.join(root, 'api/_lib/share.js')).href);
+  shareHandler = share.createShareHandler({ findRow: findFixtureRow });
+  const card = await import(pathToFileURL(path.join(root, 'api/_lib/og-card.js')).href);
+  cardHandler = card.createCardHandler({ findRow: findFixtureRow });
+} catch (error) {
+  console.warn(`share page or card not loaded, /con/<id> is the plain home page (${error.message})`);
 }
 
 // Today's date in Singapore (UTC+8) as YYYY-MM-DD, used only when the real
@@ -250,7 +280,8 @@ function handleApi(url, response) {
 // ---------------------------------------------------------------------------
 
 // Maps a request path to a file on disk the way Vercel would: /con/<id> is the
-// home page, a folder means its index.html, and a clean path may be a .html
+// plain home page (only reached when the share handler could not be loaded),
+// a folder means its index.html, and a clean path may be a .html
 // file. Returns null when nothing matches or the path escapes the site root.
 async function resolveFile(pathname) {
   let clean = decodeURIComponent(pathname);
@@ -282,12 +313,38 @@ async function resolveFile(pathname) {
   return null;
 }
 
+// Runs one of the real route handlers with the security headers vercel.json
+// adds to every response.
+async function runHandler(handler, request, response) {
+  for (const [key, value] of Object.entries(SECURITY)) {
+    response.setHeader(key, value);
+  }
+  await handler(request, response);
+}
+
 // One handler for every request: API paths go to handleApi, anything else is a
 // static file, and a failure on any path answers 500 instead of crashing.
 const server = http.createServer(async (request, response) => {
   try {
     const hostName = valueOrDefault(request.headers.host, 'localhost');
     const url = new URL(request.url, `http://${hostName}`);
+    const conMatch = /^\/con\/([^/]+)\/?$/.exec(url.pathname);
+    if (conMatch && shareHandler) {
+      // What vercel.json's rewrite does: /con/<id> -> /api/share?id=<id>.
+      let id = '';
+      try {
+        id = decodeURIComponent(conMatch[1]);
+      } catch {
+        id = '';
+      }
+      request.query = { id };
+      await runHandler(shareHandler, request, response);
+      return;
+    }
+    if (url.pathname === '/api/og' && cardHandler) {
+      await runHandler(cardHandler, request, response);
+      return;
+    }
     if (url.pathname.startsWith('/api/')) {
       handleApi(url, response);
       return;

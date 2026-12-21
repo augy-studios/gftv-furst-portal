@@ -7,7 +7,8 @@
 // a worker that takes over mid-session.
 //
 // It also checks that every file the worker precaches exists, since a single
-// missing file fails the whole install.
+// missing file fails the whole install, and that every module a precached
+// script imports statically is precached as well.
 import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,6 +53,35 @@ for (const path of paths) {
     problems += 1;
   }
 }
+// Every module a precached script imports statically must be precached too:
+// offline, an import the cache can't answer fails the whole module graph.
+const precached = new Set(paths);
+for (const path of paths) {
+  if (!path.endsWith('.js')) {
+    continue;
+  }
+  const file = join(root, path);
+  if (!existsSync(file)) {
+    continue;
+  }
+  const script = readFileSync(file, 'utf8');
+  const imports = [...script.matchAll(/^\s*(?:import|export)\s[^;]*?from\s*['"]([^'"]+)['"]|^\s*import\s*['"]([^'"]+)['"]/gm)];
+  for (const match of imports) {
+    let specifier = match[1];
+    if (!specifier) {
+      specifier = match[2];
+    }
+    if (!specifier.startsWith('.') && !specifier.startsWith('/')) {
+      continue;
+    }
+    const imported = new URL(specifier, `https://site${path}`).pathname;
+    if (!precached.has(imported)) {
+      console.log(`error  ${path} imports ${imported}, which is not precached`);
+      problems += 1;
+    }
+  }
+}
+
 const version = source.match(/const VERSION = '([^']+)'/);
 let versionText = '(none)';
 if (version) {

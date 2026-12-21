@@ -98,8 +98,10 @@
              with the credit its source gives (or the GFTV outlet that published it)
              and a link to its source. They sit high on the page, before This week,
              so they set the tone of the first screens. Each photo is in the row once.
-             js/photos.js drifts the row slowly to the last photo and back, with a
-             pause button; without it, the row scrolls by hand. -->
+             js/photos.js drifts the row slowly onwards in an endless loop, moving each
+             photo that has passed out of sight to the far end, with Previous, Next and
+             Pause buttons; without it, the row scrolls by hand. Each photo's tilt is a class rather
+             than its place in the row, so it keeps its tilt when it moves. -->
         <section id="photos" class="section photo-strip" aria-labelledby="photosTitle">
             <div class="section-head photos-head">
                 <div>
@@ -109,11 +111,19 @@
                         <a class="text-link" href="https://hello.globalfurry.tv/" target="_blank" rel="noopener"><span data-i18n="photos.more-hellospot">See more at HelloSpot</span> <span class="visually-hidden" data-i18n="a11y.opens-new-tab">opens in a new tab</span> <span data-icon="arrow-right"></span></a>
                     </p>
                 </div>
-                <button class="btn btn-small photos-toggle" type="button" id="photosToggle" aria-controls="photosViewport" hidden>
-                    <span class="photos-toggle-pause" data-icon="pause"></span>
-                    <span class="photos-toggle-play" data-icon="play" hidden></span>
-                    <span id="photosToggleText" data-i18n="photos.pause">Pause photos</span>
-                </button>
+                <div class="photos-controls">
+                    <button class="btn btn-small photos-step" type="button" id="photosPrevious" aria-controls="photosViewport" aria-label="Previous photos" data-i18n-attr="aria-label:photos.previous" hidden>
+                        <span data-icon="chevron-left"></span>
+                    </button>
+                    <button class="btn btn-small photos-step" type="button" id="photosNext" aria-controls="photosViewport" aria-label="Next photos" data-i18n-attr="aria-label:photos.next" hidden>
+                        <span data-icon="chevron-right"></span>
+                    </button>
+                    <button class="btn btn-small photos-toggle" type="button" id="photosToggle" aria-controls="photosViewport" hidden>
+                        <span class="photos-toggle-pause" data-icon="pause"></span>
+                        <span class="photos-toggle-play" data-icon="play" hidden></span>
+                        <span id="photosToggleText" data-i18n="photos.pause">Pause photos</span>
+                    </button>
+                </div>
             </div>
             <div class="photos-viewport" id="photosViewport">
                 <ul class="photos-list" id="photosList">
@@ -126,7 +136,7 @@
                             </figcaption>
                         </figure>
                     </li>
-                    <li class="photo-item">
+                    <li class="photo-item photo-tilt-right">
                         <figure class="photo-card glass-card">
                             <img src="/images/cons/beastages-2024.webp" width="533" height="400" alt="Leo's horned lion fursuit striking a pose at BeastAges 2024" data-i18n-attr="alt:photos.beastages-2024.alt" loading="lazy" decoding="async">
                             <figcaption>
@@ -135,7 +145,7 @@
                             </figcaption>
                         </figure>
                     </li>
-                    <li class="photo-item">
+                    <li class="photo-item photo-tilt-level">
                         <figure class="photo-card glass-card">
                             <img src="/images/cons/thaitails-2024.webp" width="533" height="400" alt="Mr. Patt's grinning wolf fursuit waving a paw at Thaitails 2024" data-i18n-attr="alt:photos.thaitails-2024.alt" loading="lazy" decoding="async">
                             <figcaption>
@@ -144,7 +154,7 @@
                             </figcaption>
                         </figure>
                     </li>
-                    <li class="photo-item">
+                    <li class="photo-item photo-tilt-right">
                         <figure class="photo-card glass-card">
                             <img src="/images/cons/qfc-2024.webp" width="296" height="400" alt="Two fursuiters hugging among the trees at Guizhou's first furcon" data-i18n-attr="alt:photos.qfc-2024.alt" loading="lazy" decoding="async">
                             <figcaption>
@@ -162,7 +172,7 @@
                             </figcaption>
                         </figure>
                     </li>
-                    <li class="photo-item">
+                    <li class="photo-item photo-tilt-level">
                         <figure class="photo-card glass-card">
                             <img src="/images/cons/furum-2024-group.webp" width="710" height="400" alt="Four fursuiters at FurUM 2024. Sean Chiplock is the second from the left." data-i18n-attr="alt:photos.furum-2024-group.alt" loading="lazy" decoding="async">
                             <figcaption>
@@ -180,7 +190,7 @@
                             </figcaption>
                         </figure>
                     </li>
-                    <li class="photo-item">
+                    <li class="photo-item photo-tilt-right">
                         <figure class="photo-card glass-card">
                             <img src="/images/cons/furry-tea-party-2025.webp" width="626" height="400" alt="Fursuiters holding glowing lanterns in the night parade at Furry Tea Party 2025" data-i18n-attr="alt:photos.furry-tea-party-2025.alt" loading="lazy" decoding="async">
                             <figcaption>
@@ -189,7 +199,7 @@
                             </figcaption>
                         </figure>
                     </li>
-                    <li class="photo-item">
+                    <li class="photo-item photo-tilt-level">
                         <figure class="photo-card glass-card">
                             <img src="/images/cons/furfesta-2025.webp" width="640" height="400" alt="A colourful crowd of fursuiters in the FurFesta 2025 group photo" data-i18n-attr="alt:photos.furfesta-2025.alt" loading="lazy" decoding="async">
                             <figcaption>
@@ -198,7 +208,7 @@
                             </figcaption>
                         </figure>
                     </li>
-                    <li class="photo-item">
+                    <li class="photo-item photo-tilt-right">
                         <figure class="photo-card glass-card">
                             <img src="/images/cons/infurnity-2025.webp" width="712" height="400" alt="Fursuiters lined up on stage for the fursuit catwalk at Infurnity 2025" data-i18n-attr="alt:photos.infurnity-2025.alt" loading="lazy" decoding="async">
                             <figcaption>
@@ -216,7 +226,7 @@
                             </figcaption>
                         </figure>
                     </li>
-                    <li class="photo-item">
+                    <li class="photo-item photo-tilt-level">
                         <figure class="photo-card glass-card">
                             <img src="/images/meets/pizza-by-the-bay.webp" width="400" height="533" alt="Two fursuiters at CE #16: Pizza By The Bay, one holding a HelloSpot sign" data-i18n-attr="alt:photos.pizza-by-the-bay.alt" loading="lazy" decoding="async">
                             <figcaption>
@@ -234,7 +244,7 @@
                             </figcaption>
                         </figure>
                     </li>
-                    <li class="photo-item">
+                    <li class="photo-item photo-tilt-right">
                         <figure class="photo-card glass-card">
                             <img src="/images/meets/going-in-circles.webp" width="400" height="533" alt="A blue and white fursuiter posing under an arch at CE #31: Furries Going in Circles" data-i18n-attr="alt:photos.going-in-circles.alt" loading="lazy" decoding="async">
                             <figcaption>
@@ -243,7 +253,7 @@
                             </figcaption>
                         </figure>
                     </li>
-                    <li class="photo-item">
+                    <li class="photo-item photo-tilt-level">
                         <figure class="photo-card glass-card">
                             <img src="/images/meets/plush-friends.webp" width="400" height="400" alt="Gantos and Leonal in fursuit with a Sprigatito plush" data-i18n-attr="alt:photos.plush-friends.alt" loading="lazy" decoding="async">
                             <figcaption>
@@ -252,7 +262,7 @@
                             </figcaption>
                         </figure>
                     </li>
-                    <li class="photo-item">
+                    <li class="photo-item photo-tilt-right">
                         <figure class="photo-card glass-card">
                             <img src="/images/meets/hellosmile-team-id.webp" width="400" height="534" alt="A HelloSmile team ID card beside a Buizel plush" data-i18n-attr="alt:photos.hellosmile-team-id.alt" loading="lazy" decoding="async">
                             <figcaption>

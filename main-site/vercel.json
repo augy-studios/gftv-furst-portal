@@ -12,6 +12,13 @@
         },
         "api/telegram/webhook.js": {
             "maxDuration": 30
+        },
+        "api/share.js": {
+            "includeFiles": "index.html"
+        },
+        "api/og.js": {
+            "includeFiles": "{GFC-192.png,assets/fonts/ProximaNova-Regular.otf,assets/flags/*.svg}",
+            "maxDuration": 15
         }
     },
     "crons": [
@@ -23,7 +30,7 @@
     "rewrites": [
         {
             "source": "/con/:id",
-            "destination": "/"
+            "destination": "/api/share?id=:id"
         },
         {
             "source": "/api/calendar.ics",

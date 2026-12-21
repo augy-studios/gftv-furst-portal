@@ -649,6 +649,28 @@ test('PUT /api/devices/:id: a bad body gets a generic code, not the reason', asy
   });
 });
 
+test('PUT /api/devices/:id: a subscription the server cannot accept gets bad_subscription, and nothing is stored', async () => {
+  await withFakeKeyValueStore(async () => {
+    const unknownHost = { endpoint: 'https://push.example.com/send/abc', keys: { p256dh: 'abc_-', auth: 'def_-' } };
+    const realWarn = console.warn;
+    console.warn = () => {};
+    const unknownHostResponse = fakeResponse();
+    const badPrefsResponse = fakeResponse();
+    try {
+      await deviceRoute(deviceRequest('PUT', { body: { subscription: unknownHost, prefs: {} } }), unknownHostResponse);
+      // A good subscription with a bad prefs field is still the generic code.
+      await deviceRoute(deviceRequest('PUT', { body: { subscription: SUBSCRIPTION, prefs: { follows: ['nope'] } } }), badPrefsResponse);
+    } finally {
+      console.warn = realWarn;
+    }
+    assert.equal(unknownHostResponse.statusCode, 400);
+    assert.deepEqual(JSON.parse(unknownHostResponse.body), { ok: false, error: 'bad_subscription' });
+    assert.equal(badPrefsResponse.statusCode, 400);
+    assert.deepEqual(JSON.parse(badPrefsResponse.body), { ok: false, error: 'invalid' });
+    assert.equal(await devices.get(deviceKey(RAW_DEVICE_ID)), null);
+  });
+});
+
 test('POST /api/telegram/link answers { ok, url } and the token holds the hashed key', async () => {
   await withFakeKeyValueStore(async (fake) => {
     process.env.TELEGRAM_BOT_TOKEN = 'bot-token';

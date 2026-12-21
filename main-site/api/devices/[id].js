@@ -62,10 +62,21 @@ async function putDevice(request, response, key) {
   if (!body) {
     return;
   }
+  // A subscription the server can't accept (for example from a push service it does
+  // not know) gets its own code, so the panel can tell it apart from a bad prefs field.
   let subscription;
-  let prefs;
   try {
     subscription = parseSubscription(body.subscription);
+  } catch (cause) {
+    if (cause instanceof ValidationError) {
+      console.warn('[furst] device subscription rejected:', cause.message);
+      fail(response, 400, 'bad_subscription');
+      return;
+    }
+    throw cause;
+  }
+  let prefs;
+  try {
     prefs = parsePrefs(body.prefs);
   } catch (cause) {
     if (cause instanceof ValidationError) {

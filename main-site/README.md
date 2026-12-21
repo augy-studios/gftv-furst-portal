@@ -10,7 +10,7 @@ Telegram bot are in the [project README](../README.md).
 | URL | File | Script |
 | --- | --- | --- |
 | `/` | `index.html` | `js/app.js` |
-| `/con/<id>` | `index.html` (rewrite in `vercel.json`), opens that con's details | `js/app.js`, `js/detail.js` |
+| `/con/<id>` | `index.html` with that con's link preview, served by `api/share.js` (rewrite in `vercel.json`); opens that con's details | `js/app.js`, `js/detail.js` |
 | `/?view=calendar` | `index.html`, opens on the calendar | `js/app.js`, `js/calendar.js` |
 | `/privacy` | `privacy.html` | `js/privacy.js` |
 
@@ -43,7 +43,7 @@ and `hellosmile-512.webp` are the HelloSmile mascot.
 | --- | --- |
 | `app.js` | Entry point of the home page: filters, search, views, routing, wiring everything below. |
 | `spotlight.js` | The next furcon spotlight at the top of the page: picks the next con to start that is not called off, and shows a countdown ("Starts today", "in 3 days"). |
-| `photos.js` | The home photo strip: each photo shown once, drifting slowly to the last photo and back with a rest at each end; its Pause and Play button; holding on hover, focus, touch and off screen; standing still with reduced motion. |
+| `photos.js` | The home photo strip: each photo shown once, drifting slowly onwards in an endless loop (photos that pass out of sight move round to the far end, with no copies), and wrapping round when swiped by hand either way; its Pause and Play button; holding on hover, focus, touch and off screen; standing still with reduced motion. |
 | `section-links.js` | Links to a part of the page (`#week`, `#browse`, Skip to content) scroll there without `#...` showing in the address bar. A notification link that arrives with `#week` or `#updates` still lands there (and again once the list has drawn, unless the visitor has scrolled by then), and the address is then tidied. |
 | `data.js` | Loads `/api/furcons`, keeps the last good copy in localStorage for offline use. |
 | `format.js` | Dates (Singapore conventions, `en-SG` and `zh-SG`), countdowns, status names, country names. |
@@ -75,11 +75,23 @@ through `api/_lib/i18n-server.js`.
 | `GET /api/calendar.ics?ids=...` or `?countries=...` | A calendar feed of upcoming cons. |
 | `POST /api/telegram/webhook` | Telegram updates. Refused without the webhook secret. |
 | `GET /api/cron/daily` | The daily job, 09:00 Singapore time. Refused without `CRON_SECRET`. |
+| `GET /con/<id>` (`api/share.js`) | The home page with one con's title, description and card image in its `<head>`, for link previews. Unknown con: the plain home page with 404. |
+| `GET /api/og?id=<id>&v=<version>` | That con's preview card, a 1200 x 630 PNG (satori and resvg). Unknown con or a failure: redirect to `GFC-main.png`. |
 
 The device id a browser sends is its private key: the server only ever stores
 a SHA-256 hash of it, and every device route reads or changes only the record
 for that key. No route lists or searches other devices or chats. Shared code
 lives in `api/_lib/`.
+
+Link previews: `api/_lib/share.js` builds the share page's meta tags and the
+English facts (dates, country, status); `api/_lib/og-card.js` draws the card in
+the hero band's colours with `assets/fonts/ProximaNova-Regular.otf` (the site
+font converted from woff2, since satori's font reader fails on the woff2's
+`ltag` table) and the flags in `assets/flags/`. Letters the font lacks
+(Chinese, Japanese, Thai and so on) are fetched from Google Fonts while
+drawing. The card's address carries a version made from everything it shows,
+so a changed con gets a new image; change `CARD_DESIGN` in `share.js` after
+changing the card's look.
 
 ## Telegram bot commands
 
@@ -121,7 +133,7 @@ about it. `npm run check-sw` checks the precache list and the waiting rule.
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | Local server on port 4173 with production headers, data from `tests/fixtures/`. |
+| `npm run dev` | Local server on port 4173 with production headers, data from `tests/fixtures/`, including `/con/<id>` share pages and `/api/og` cards. |
 | `npm test` | Unit tests for the API, notifications and the bot. |
 | `npm run check-sw` | Service worker checks. |
 | `npm run check-i18n` | Language files have identical keys. |

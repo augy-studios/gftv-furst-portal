@@ -266,8 +266,20 @@ html[lang^="zh"] .hero-greeting-zh { display: none; }
 .photos-links a:hover { gap: 0.55rem; }
 .photos-links svg { width: 16px; height: 16px; }
 
+/* Previous, Next and Pause sit together at the end of the heading. Previous
+   and Next are there for everyone, also with reduced motion: with the
+   scrollbar hidden on the endless row, they are how a mouse moves it. */
+.photos-controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.photos-step { min-width: 36px; padding-inline: 0.5rem; }
 .photos-toggle { flex: none; }
-.photos-toggle svg { width: 16px; height: 16px; }
+.photos-toggle svg,
+.photos-step svg { width: 16px; height: 16px; }
 
 /* The strip runs the full width of the window. 100vw counts a desktop
    scrollbar too, so the page clips sideways overflow rather than gaining a
@@ -276,9 +288,18 @@ html[lang^="zh"] .hero-greeting-zh { display: none; }
 body { overflow-x: clip; }
 
 /* The viewport is the strip's window: a row that scrolls sideways. photos.js
-   drifts it slowly from the first photo to the last and back, by scrolling
-   it, so stopping and starting never moves a photo. Its inline padding lines
-   the first photo up with the page's text. */
+   drifts it slowly onwards by scrolling it, so stopping and starting never
+   moves a photo, and makes it endless by moving photos that are out of sight
+   from one end of the row to the other while correcting the scroll position
+   in the same frame. Its inline padding lines the first photo up with the
+   page's text.
+   - A thin scrollbar shows while the row is a plain row. Once photos.js
+     makes it endless (the class photos-viewport-endless), the scrollbar is
+     hidden: it has no start or end to show there, and dragging its thumb
+     would fight the corrections. Swiping, trackpads, the keyboard and the
+     Previous and Next buttons still scroll the row.
+   - Scrolling stays instant and free of snap points, and the browser's own
+     scroll anchoring is off, so the corrections land exactly and at once. */
 .photos-viewport {
   --photos-inset: max(1rem, calc(50vw - 35rem));
   margin-inline: calc(50% - 50vw);
@@ -286,8 +307,14 @@ body { overflow-x: clip; }
   scroll-padding-inline: var(--photos-inset);
   overflow-x: auto;
   overscroll-behavior-x: contain;
+  overflow-anchor: none;
+  scroll-behavior: auto;
+  scroll-snap-type: none;
   scrollbar-width: thin;
 }
+
+.photos-viewport-endless { scrollbar-width: none; }
+.photos-viewport-endless::-webkit-scrollbar { display: none; }
 
 /* The row of photos, as wide as all of them together, so the viewport above
    scrolls across it and its end padding is kept. */
@@ -304,7 +331,9 @@ body { overflow-x: clip; }
 
 /* A snapshot: the picture at one height, its natural width kept between two
    bounds, and the caption wrapping to the picture's width. A slight tilt that
-   alternates along the row keeps it from looking like a grid. */
+   alternates along the row keeps it from looking like a grid. The tilt comes
+   from a class on each photo, not its place in the row, because photos.js
+   moves photos around the row and each must keep its own tilt. */
 .photo-card {
   /* A glass card, but without the backdrop blur: behind the strip is the
      plain page background, so the blur shows nothing, and blurring sixteen
@@ -318,8 +347,8 @@ body { overflow-x: clip; }
   transition: transform var(--motion) ease;
 }
 
-.photo-item:nth-child(even) .photo-card { transform: rotate(1.25deg) translateY(0.35rem); }
-.photo-item:nth-child(3n) .photo-card { transform: rotate(-0.5deg) translateY(-0.2rem); }
+.photo-tilt-right .photo-card { transform: rotate(1.25deg) translateY(0.35rem); }
+.photo-tilt-level .photo-card { transform: rotate(-0.5deg) translateY(-0.2rem); }
 .photo-item .photo-card:hover,
 .photo-item .photo-card:focus-within { transform: rotate(0deg) translateY(-0.2rem); }
 
@@ -374,7 +403,8 @@ body { overflow-x: clip; }
 }
 
 /* With reduced motion nothing drifts (photos.js checks too): the pause button
-   goes, and the row scrolls by hand. */
+   goes, and the row scrolls by hand or with Previous and Next, still wrapping
+   round at either end. */
 @media (prefers-reduced-motion: reduce) {
   .photos-toggle { display: none; }
   .photo-card { transition: none; }
