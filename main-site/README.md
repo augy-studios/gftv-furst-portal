@@ -11,7 +11,7 @@ The header, the month headings, the offline banner, the country picker, the
 search suggestions, the toast and the dialogs are liquid glass, to
 [`docs/liquid-glass-spec.md`](../docs/liquid-glass-spec.md): they bend the page
 behind them in Chromium, and are frosted with lit edges elsewhere. Cards are
-content, so they stay plain. `js/glass-page.js` and `css/liquid-glass.css` are
+content, so they stay plain. `js/glass-page.js`, `js/glass-blobs.js` and `css/liquid-glass.css` are
 copied from the spec unchanged; `js/glass.js` says what is glass here. The
 theme window has the Graphics setting: Low brings back plain frosted glass.
 
