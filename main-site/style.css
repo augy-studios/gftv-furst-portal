@@ -982,6 +982,9 @@ button.text-link { padding: 0; }
 /* Liquid glass, per docs/liquid-glass-spec.md. */
 :root { --brand-ink: var(--brand-dark); }
 .month-heading { --lens-tint: color-mix(in srgb, var(--bg) 86%, transparent); }
+/* The toast and the offline banner keep their own colour under their text. */
+.toast { --lens-tint: color-mix(in srgb, var(--brand-dark) 90%, transparent); }
+.offline-banner { --lens-tint: color-mix(in srgb, color-mix(in srgb, var(--bg) 82%, var(--warn)) 84%, transparent); }
 
 /* Dimming only. A blur or a fade here would blind the dialog's own glass. */
 .liquid-glass .modal-backdrop {
