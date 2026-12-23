@@ -205,13 +205,19 @@ img[data-src] { visibility: hidden; }
   }
 }
 
-/* glass primitive */
+/* A card is content: a plain surface. The name is older than that rule. */
 .glass-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--card-shadow);
+}
+
+/* The panels that float keep their glass. js/glass.js makes it liquid. */
+.glass-card:where(.modal, .picker-panel, .suggest-panel) {
   background: var(--surface);
   backdrop-filter: blur(var(--glass-blur)) saturate(150%);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(150%);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
   box-shadow: var(--shadow) 0 8px 24px, inset 0 1px 0 var(--glass-highlight);
 }
 
@@ -972,3 +978,19 @@ button.text-link { padding: 0; }
 /* Flags are images (flag() in js/icons.js): fixed 4:3 box with no layout shift. */
 .flag { display: inline-block; width: 24px; height: 18px; border-radius: calc(var(--radius-sm) / 2); object-fit: cover; box-shadow: 0 0 0 1px var(--border); vertical-align: -3px; }
 .lang-option .lang-flag img { width: 24px; height: 18px; border-radius: calc(var(--radius-sm) / 2); box-shadow: 0 0 0 1px var(--border); }
+
+/* Liquid glass, per docs/liquid-glass-spec.md. */
+:root { --brand-ink: var(--brand-dark); }
+.month-heading { --lens-tint: color-mix(in srgb, var(--bg) 86%, transparent); }
+
+/* Dimming only. A blur or a fade here would blind the dialog's own glass. */
+.liquid-glass .modal-backdrop {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transition: background-color var(--motion) ease, visibility 0s;
+}
+.liquid-glass .modal-backdrop.hidden {
+  opacity: 1;
+  background-color: transparent;
+  transition: background-color var(--motion) ease, visibility 0s var(--motion);
+}

@@ -24,7 +24,7 @@
 //   offline, the cached shell. /con/:id is the home page with a con open, so
 //   it falls back to '/'.
 
-const VERSION = '2026-12-21.22';
+const VERSION = '2026-12-23.1';
 const PREFIX = 'gftv-furst-';
 const CACHE = PREFIX + VERSION;
 const DATA_CACHE = 'furst-data-v1';
@@ -34,6 +34,7 @@ const PRECACHE = [
   '/',
   '/privacy',
   '/about',
+  '/css/liquid-glass.css',
   '/style.css',
   '/css/app.css',
   '/css/alerts.css',
@@ -66,6 +67,8 @@ const PRECACHE = [
   '/assets/flags/in.svg',
   '/assets/flags/ph.svg',
   '/assets/flags/id.svg',
+  '/js/glass.js',
+  '/js/glass-page.js',
   '/js/theme.js',
   '/js/prepaint.js',
   '/js/icons.js',

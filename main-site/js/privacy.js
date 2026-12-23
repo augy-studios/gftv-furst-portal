@@ -98,7 +98,7 @@ function wireTheme() {
   const modeToggle = document.getElementById('modeToggle');
   if (modeToggle) {
     modeToggle.addEventListener('click', (event) => {
-      const modeButton = event.target.closest('.mode-btn');
+      const modeButton = event.target.closest('.mode-btn[data-mode]');
       if (!modeButton) {
         return;
       }

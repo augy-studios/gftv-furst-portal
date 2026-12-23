@@ -48,7 +48,7 @@ yesterday, and sends the notifications.
 | --- | --- |
 | `main-site/` | The Vercel project: static pages, CSS, ES modules, and serverless functions in `api/`. See [main-site/README.md](main-site/README.md). |
 | `migrations/` | SQL to run once in the Supabase SQL editor. Never edited after being run; changes go in a new numbered file. |
-| `docs/` | The GFTV specifications this site follows (theme, official bar, update bar, page tour, i18n, Telegram rich messages). |
+| `docs/` | The GFTV specifications this site follows (theme, official bar, update bar, page tour, i18n, Telegram rich messages, liquid glass). |
 | `tools/make-icons.py` | Draws the app icon, favicon and Windows tiles. |
 | `SETUP.md` | What to enter in @BotFather for the bot's name, about text, description, picture, commands and settings. |
 
