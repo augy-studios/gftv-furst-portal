@@ -17,6 +17,8 @@ const ENGLISH_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 
 // The same tags as INTL_LOCALES in js/format.js, so push and Telegram format
 // dates and region names the way the site does (Chinese is Singapore Chinese).
 const LANGUAGE_TAGS = { en: 'en-SG', zh: 'zh-SG', ms: 'ms-SG', ta: 'ta-SG', tl: 'fil-PH', id: 'id-ID' };
+// Rich Markdown shows a single newline as a space, so lines need a real break.
+export const MARKDOWN_LINE_BREAK = '<br>';
 const SEPARATOR = '\u2014\u2014';
 const KNOWN_STATUS_SLUGS = ['to-hold', 'completed', 'cancelled', 'deferred', 'closed', 'incoming', 'ongoing'];
 const DIGEST_NAME_LIMIT = 10;
@@ -201,12 +203,13 @@ function bilingualRegionLine(con) {
 // Joins heading, one block per con, the call to action and the promo link
 // with the separator line. `escapeText` is applied to the con blocks only, so
 // the markdown version escapes sheet text and the fallback leaves it alone.
-function assembleDigest(headingLines, blocks, callToActionLines, promoUrl, escapeText) {
-  const bodyBlocks = blocks.map((lines) => lines.map(escapeText).join('\n'));
+// `lineBreak` goes between the lines of a block.
+function assembleDigest(headingLines, blocks, callToActionLines, promoUrl, escapeText, lineBreak) {
+  const bodyBlocks = blocks.map((lines) => lines.map(escapeText).join(lineBreak));
   const heading = headingLines.join('\n');
   const separator = `\n\n${SEPARATOR}\n\n`;
   const body = bodyBlocks.join(separator);
-  const callToAction = callToActionLines.join('\n');
+  const callToAction = callToActionLines.join(lineBreak);
   return `${heading}${separator}${body}${separator}${callToAction}\n\n${promoLine(promoUrl)}`;
 }
 
@@ -217,8 +220,8 @@ function stripHeadings(markdown) {
 
 // Builds { markdown, fallback } from the same parts, escaping only the markdown.
 function digestFromParts(headingLines, blocks, callToActionLines, promoUrl) {
-  const markdown = assembleDigest(headingLines, blocks, callToActionLines, promoUrl, escapeMarkdown);
-  const plain = assembleDigest(headingLines, blocks, callToActionLines, promoUrl, keepText);
+  const markdown = assembleDigest(headingLines, blocks, callToActionLines, promoUrl, escapeMarkdown, MARKDOWN_LINE_BREAK);
+  const plain = assembleDigest(headingLines, blocks, callToActionLines, promoUrl, keepText, '\n');
   return { markdown, fallback: stripHeadings(plain) };
 }
 
@@ -372,9 +375,9 @@ export function channelChangesTelegram(changes, { translate = missingTranslator,
   const chinese = channelChangesPart(changes, 'zh', translate, maximum);
   const markdown = [
     `**${escapeMarkdown(english.title)}**`,
-    english.lines.map(escapeMarkdown).join('\n'),
+    english.lines.map(escapeMarkdown).join(MARKDOWN_LINE_BREAK),
     `**${escapeMarkdown(chinese.title)}**`,
-    chinese.lines.map(escapeMarkdown).join('\n'),
+    chinese.lines.map(escapeMarkdown).join(MARKDOWN_LINE_BREAK),
     site,
   ].join('\n\n');
   const fallback = [english.title, english.lines.join('\n'), chinese.title, chinese.lines.join('\n'), site].join('\n\n');

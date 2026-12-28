@@ -104,7 +104,7 @@ test('server: share page description and card place say "Taiwan*"', () => {
 test('server: Telegram digests and the calendar feed say "Taiwan*" once, escaped in markdown', () => {
   const house = digestHouse([TAIWAN_ROW]);
   assert.match(house.fallback, /\nTaiwan\* \/ 台湾\*\n/);
-  assert.match(house.markdown, /\nTaiwan\\\* \/ 台湾\\\*\n/);
+  assert.match(house.markdown, /<br>Taiwan\\\* \/ 台湾\\\*\n/);
   assert.equal(house.fallback.includes('Taiwan**'), false);
   const chinese = digestLocale([TAIWAN_ROW], { locale: 'zh', translate });
   assert.match(chinese.fallback, /\n台湾\*\n/);

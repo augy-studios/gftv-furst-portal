@@ -80,14 +80,17 @@ Wanna see furcons statuses globally?
 
 test('digestHouse matches the house format exactly', () => {
   const { markdown, fallback } = digestHouse([PATAS, FUM]);
-  assert.equal(markdown, HOUSE);
+  // Rich Markdown turns a single newline into a space, so lines are joined with <br>.
+  const [heading, ...rest] = HOUSE.split('\n\n');
+  assert.equal(markdown, [heading, ...rest.map((block) => block.replaceAll('\n', '<br>'))].join('\n\n'));
+  assert.ok(markdown.includes('11 Dec / 12 月 11 日<br>Patas<br>Brazil / 巴西'));
   assert.equal(fallback, HOUSE.replace('# Furcons this weekend\n## 本周末的兽展', 'Furcons this weekend\n本周末的兽展'));
 });
 
 test('digestHouse: no country code leaves the region alone; sheet text is escaped in markdown only', () => {
   const con = { ...PATAS, name: 'Snake_Fest *1*', country: null, region: 'Online' };
   const { markdown, fallback } = digestHouse([con]);
-  assert.match(markdown, /Snake\\_Fest \\\*1\\\*\nOnline\n/);
+  assert.match(markdown, /Snake\\_Fest \\\*1\\\*<br>Online\n/);
   assert.match(fallback, /Snake_Fest \*1\*\nOnline\n/);
 });
 
@@ -96,9 +99,10 @@ test('digestLocale: same layout in one locale', () => {
   const lines = markdown.split('\n');
   assert.equal(lines[0], '# Furcons this week');
   assert.equal(lines[2], '——');
-  assert.match(lines[4], /11/);
-  assert.equal(lines[5], 'Patas');
-  assert.match(lines[6], /Brasil/);
+  const [date, name, country] = lines[4].split('<br>');
+  assert.match(date, /11/);
+  assert.equal(name, 'Patas');
+  assert.match(country, /Brasil/);
   assert.ok(markdown.endsWith('🛜 https://gftv.asia/furst 🛜'));
   assert.ok(!markdown.includes('本周末'));
 });

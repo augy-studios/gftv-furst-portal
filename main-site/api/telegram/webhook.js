@@ -43,7 +43,7 @@ import { optionalEnv } from '../_lib/env.js';
 import { safeEqual } from '../_lib/crypto.js';
 import { parsePrefs, parseLocale, isConId, LOCALES, MAX_FOLLOWS, MAX_REGIONS } from '../_lib/prefs.js';
 import { todayInSingapore } from '../_lib/dates.js';
-import { weekendCons, digestTelegram, formatDates, languageTagFor, isLive, compareByStart, DEFAULT_PROMO_URL } from '../_lib/messages.js';
+import { weekendCons, digestTelegram, formatDates, languageTagFor, isLive, compareByStart, DEFAULT_PROMO_URL, MARKDOWN_LINE_BREAK } from '../_lib/messages.js';
 import { escapeMarkdown } from '../_lib/telegram.js';
 import { cleanRegion, shownCountryName } from '../_lib/countries.js';
 
@@ -188,7 +188,7 @@ function conLine(con, locale, translate) {
 // A titled list of cons as a rich message with a plain fallback.
 function listRich(title, cons, locale, translate) {
   const lines = cons.map((con) => conLine(con, locale, translate));
-  const markdownBlocks = lines.map((line) => `**${escapeMarkdown(line.name)}**\n${escapeMarkdown(line.detail)}`);
+  const markdownBlocks = lines.map((line) => `**${escapeMarkdown(line.name)}**${MARKDOWN_LINE_BREAK}${escapeMarkdown(line.detail)}`);
   const fallbackBlocks = lines.map((line) => `${line.name}\n${line.detail}`);
   return {
     markdown: `# ${escapeMarkdown(title)}\n\n${markdownBlocks.join('\n\n')}`,

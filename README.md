@@ -339,7 +339,8 @@ con's name without a command searches for it.
 **Message format.** Lists and help go out as Telegram Rich Messages
 (`sendRichMessage`, per `docs/telethon-richmessage-retrofit.md`), with a plain
 text copy sent instead whenever the rich send is refused, so every message
-arrives either way. The Monday digest uses the bilingual house format by
+arrives either way. Rich Markdown shows a single newline as a space, so lines
+within a block are joined with `<br>`. The Monday digest uses the bilingual house format by
 default; each person can switch to their own language with `/bilingual`
 or the "Bilingual Telegram digest" switch on the site.
 
