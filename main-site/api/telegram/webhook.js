@@ -15,6 +15,9 @@
 //   /digest /changes /reminders /new /bilingual   On and Off buttons
 //   /regions         a button per country, for the digest and for new cons
 //   /settings  /language  /unlink  /stop  /chatid
+//   /resend          staff only (TELEGRAM_STAFF_CHAT_ID), also in the staff
+//                    group: shows this week's digest, then sends it again to
+//                    every subscriber once a button is tapped
 //
 // Every command that takes a value answers with buttons when it is sent alone
 // (or with a value it does not understand). Typing the value still works as a
@@ -25,6 +28,7 @@
 //   lang:<code>                language
 //   set:<command>:on|off       one of the on/off commands above
 //   reg:<country code>  reg:all   add or remove a country, or clear them all
+//   resend:<chats|all|cancel>:<monday>   staff only, answers /resend
 //
 // A chat linked to a device uses that device's prefs, managed on the site;
 // commands that change prefs there answer so and suggest /unlink.
@@ -42,7 +46,7 @@ import { route, readJson, send } from '../_lib/http.js';
 import { optionalEnv } from '../_lib/env.js';
 import { safeEqual } from '../_lib/crypto.js';
 import { parsePrefs, parseLocale, isConId, LOCALES, MAX_FOLLOWS, MAX_REGIONS } from '../_lib/prefs.js';
-import { todayInSingapore } from '../_lib/dates.js';
+import { todayInSingapore, mondayOf } from '../_lib/dates.js';
 import { weekendCons, digestTelegram, formatDates, languageTagFor, isLive, compareByStart, DEFAULT_PROMO_URL, MARKDOWN_LINE_BREAK } from '../_lib/messages.js';
 import { escapeMarkdown } from '../_lib/telegram.js';
 import { cleanRegion, shownCountryName } from '../_lib/countries.js';
@@ -70,6 +74,8 @@ const TOAST_LENGTH_LIMIT = 200;
 const REGION_BUTTONS_PER_ROW = 2;
 // Telegram allows at most 100 buttons on one message; one is "All countries".
 const REGION_BUTTON_LIMIT = 99;
+// callback_data of the /resend buttons: what to do, and the digest's Monday.
+const RESEND_CHOICE_PATTERN = /^(chats|all|cancel):(\d{4}-\d{2}-\d{2})$/;
 const LANGUAGE_MAP = { zh: 'zh', ms: 'ms', ta: 'ta', tl: 'tl', fil: 'tl', id: 'id', in: 'id', en: 'en' };
 
 // Text, or the fallback when the value is empty.
@@ -296,6 +302,10 @@ export async function handleUpdate(update, dependencies) {
   }
   const parsed = parseCommand(text);
 
+  // Anyone else who types /resend gets the same answer as an unknown command.
+  if (parsed && parsed.command === 'resend' && (await isStaffAdmin(message, message.from, dependencies))) {
+    return resendCommand(chat, dependencies);
+  }
   if (chat.type !== 'private') {
     // Staff use /chatid in a group to learn its id for TELEGRAM_STAFF_CHAT_ID.
     if (parsed && parsed.command === 'chatid') {
@@ -315,6 +325,99 @@ export async function handleUpdate(update, dependencies) {
     argument = parsed.argument;
   }
   return runCommand(command, argument, session, dependencies);
+}
+
+// True when a message is in a staff chat (listed by number in
+// TELEGRAM_STAFF_CHAT_ID; an @name can change hands, so it does not count) and
+// `sender` may run staff commands: in a private chat always, in a group only
+// as one of its admins.
+async function isStaffAdmin(message, sender, dependencies) {
+  const chat = message.chat;
+  if (!dependencies.staffChats().includes(String(chat.id))) {
+    return false;
+  }
+  if (chat.type === 'private') {
+    return true;
+  }
+  if (!sender || (chat.type !== 'group' && chat.type !== 'supergroup')) {
+    return false;
+  }
+  try {
+    // Unlike getChatMember, this works when the bot is not an admin itself.
+    const admins = await dependencies.telegram.callBot('getChatAdministrators', { chat_id: chat.id });
+    return Array.isArray(admins) && admins.some((admin) => admin.user.id === sender.id);
+  } catch (error) {
+    console.warn(`[furst] could not check a staff group admin: ${error.message}`);
+    return false;
+  }
+}
+
+// "1 chat", "12 chats"
+function chatCountText(count) {
+  if (count === 1) {
+    return '1 chat';
+  }
+  return `${count} chats`;
+}
+
+// /resend: shows this week's digest here, then asks before sending it to
+// anyone. Staff messages are in English, like the staff alerts.
+async function resendCommand(chat, dependencies) {
+  const monday = mondayOf(dependencies.today());
+  const preview = await dependencies.previewResend({ monday, cons: await dependencies.loadCons() });
+  if (preview.messages.length === 0) {
+    return quietly(dependencies.telegram.sendTelegram(chat.id, 'No furcons this week, so there is no digest to send.'));
+  }
+  for (const message of preview.messages) {
+    await quietly(dependencies.telegram.sendRich(chat.id, message));
+  }
+  const buttons = [[{ text: `Send to ${chatCountText(preview.chatCount)}`, callback_data: `resend:chats:${monday}` }]];
+  if (preview.hasChannel) {
+    buttons.push([{ text: `Send to ${chatCountText(preview.chatCount)} and the channel`, callback_data: `resend:all:${monday}` }]);
+  }
+  buttons.push([{ text: 'Cancel', callback_data: `resend:cancel:${monday}` }]);
+  const question = 'Send the digest above again? Each chat gets it in its own language and regions.';
+  return quietly(dependencies.telegram.sendTelegram(chat.id, question, { reply_markup: { inline_keyboard: buttons } }));
+}
+
+// A tap on a /resend button. The tapped message is claimed first, so a double
+// tap, or Telegram repeating the update, never sends twice.
+async function handleResendCallback(callbackQuery, choice, dependencies) {
+  const message = callbackQuery.message;
+  const match = choice.match(RESEND_CHOICE_PATTERN);
+  if (!match || !(await isStaffAdmin(message, callbackQuery.from, dependencies))) {
+    return answerTap(callbackQuery, '', dependencies);
+  }
+  const [, action, monday] = match;
+  const showResult = (text) => editTappedMessage(callbackQuery, { text }, dependencies);
+  if (!(await dependencies.markSent(`resend:${message.chat.id}:${message.message_id}`))) {
+    return answerTap(callbackQuery, 'Already done. Send /resend to start again.', dependencies);
+  }
+  await answerTap(callbackQuery, '', dependencies);
+  if (action === 'cancel') {
+    return showResult('Cancelled. Nothing was sent.');
+  }
+  if (monday !== mondayOf(dependencies.today())) {
+    return showResult('That digest is from another week. Send /resend for the current one.');
+  }
+  await showResult('Sending the digest...');
+  let counts;
+  try {
+    counts = await dependencies.resendDigest({ monday, cons: await dependencies.loadCons(), includeChannel: action === 'all' });
+  } catch (error) {
+    await showResult('The resend stopped with an error, so some chats may not have it. The logs have the reason.');
+    throw error;
+  }
+  const lines = [`Digest sent to ${chatCountText(counts.sent)}.`];
+  if (counts.failed > 0) {
+    lines.push(`Failed for ${chatCountText(counts.failed)}.`);
+  }
+  if (counts.channel === true) {
+    lines.push('Posted to the channel.');
+  } else if (counts.channel === false) {
+    lines.push('The channel post failed.');
+  }
+  return showResult(lines.join(' '));
 }
 
 // Logs a failed reply and carries on: one undeliverable message must not stop
@@ -977,6 +1080,10 @@ const CALLBACK_HANDLERS = {
 async function handleCallback(callbackQuery, dependencies) {
   const match = String(textOr(callbackQuery.data, '')).match(/^([a-z]+):(.+)$/);
   const message = callbackQuery.message;
+  // The one button that also works in a group; it checks for staff itself.
+  if (match && match[1] === 'resend' && message && message.chat) {
+    return handleResendCallback(callbackQuery, match[2], dependencies);
+  }
   if (!match || !Object.hasOwn(CALLBACK_HANDLERS, match[1]) || !message || !message.chat || message.chat.type !== 'private') {
     return answerTap(callbackQuery, '', dependencies);
   }
@@ -1079,6 +1186,11 @@ async function realDependencies() {
     devices: keyValueStore.devices,
     chats: keyValueStore.chats,
     linkTokens: keyValueStore.linkTokens,
+    markSent: keyValueStore.markSent,
+    staffChats: telegram.staffChatTargets,
+    // Loaded only for /resend, so other updates stay quick.
+    previewResend: async (options) => (await import('../_lib/notify.js')).previewResend(options),
+    resendDigest: async (options) => (await import('../_lib/notify.js')).resendDigest(options),
     telegram: {
       sendTelegram: telegram.sendTelegram,
       sendRich: telegram.sendRichTelegram,

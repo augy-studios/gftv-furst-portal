@@ -21,6 +21,12 @@ export function shiftDays(isoDate, days) {
   return moved.toISOString().slice(0, 10);
 }
 
+// The Monday that starts the week a YYYY-MM-DD date is in (Monday to Sunday).
+export function mondayOf(isoDate) {
+  const weekday = new Date(`${isoDate}T00:00:00Z`).getUTCDay();
+  return shiftDays(isoDate, -((weekday + 6) % 7));
+}
+
 // Returns the first value that is a non-empty text, or null when none is.
 function firstText(...candidates) {
   for (const candidate of candidates) {

@@ -378,19 +378,7 @@ async function postChannelDigest(channel, context, counts, dependencies) {
 // { today, weekday (SGT 0..6), cons (DB rows), changes (from diffCons) } -> counts.
 // `overrides` replaces the real stores and senders in tests.
 export async function runNotifications({ today, weekday, cons, changes }, overrides = {}) {
-  const dependencies = {
-    devices: deviceStore,
-    chats: chatStore,
-    markSent,
-    unmarkSent,
-    sendPush,
-    sendRich: sendRichTelegram,
-    channelId,
-    translate: tServer,
-    pushOn: pushConfigured(),
-    telegramOn: telegramConfigured() || Boolean(optionalEnv('TELEGRAM_BOT_TOKEN')),
-    ...overrides,
-  };
+  const dependencies = withDefaults(overrides);
   const context = { today, weekday, cons, changes, translate: dependencies.translate, promoUrl: promoUrl() };
   const counts = emptyCounts();
 
@@ -406,6 +394,109 @@ export async function runNotifications({ today, weekday, cons, changes }, overri
     await postChannel(context, counts, dependencies);
   } catch (error) {
     console.warn(`[furst] channel post failed: ${error.message}`);
+  }
+  return counts;
+}
+
+// The real stores and senders, with any replacements from a test.
+function withDefaults(overrides) {
+  return {
+    devices: deviceStore,
+    chats: chatStore,
+    markSent,
+    unmarkSent,
+    sendPush,
+    sendRich: sendRichTelegram,
+    channelId,
+    translate: tServer,
+    pushOn: pushConfigured(),
+    telegramOn: telegramConfigured() || Boolean(optionalEnv('TELEGRAM_BOT_TOKEN')),
+    ...overrides,
+  };
+}
+
+// Sending the Monday digest again, started by staff with /resend in the bot.
+// Telegram only, not web push. The day's dedupe keys are left alone, so the
+// caller makes sure one tap sends once.
+
+// Every Telegram chat that gets the digest of the week starting on `monday`,
+// as { recipient, messages }, with each chat's own regions and language.
+async function digestChats(monday, cons, dependencies) {
+  const context = { today: monday, weekday: 1, cons, translate: dependencies.translate, promoUrl: promoUrl() };
+  const [deviceEntries, chatEntries] = await Promise.all([dependencies.devices.all(), dependencies.chats.all()]);
+  const result = [];
+  for (const recipient of collectRecipients(deviceEntries, chatEntries)) {
+    if (!recipient.chatId) {
+      continue;
+    }
+    const messages = digestItems(recipient.prefs, recipient.chatLocale, context).map((item) => item.telegram);
+    if (messages.length > 0) {
+      result.push({ recipient, messages });
+    }
+  }
+  return result;
+}
+
+// The whole week's digest in the house format, as the channel gets it.
+function houseDigestMessages(monday, cons) {
+  const list = weekendCons(cons, monday);
+  if (list.length === 0) {
+    return [];
+  }
+  const build = (group) => digestHouse(group, { promoUrl: promoUrl() });
+  return splitDigest(list, build).map(build);
+}
+
+// What a resend would send, without sending: the messages, how many chats
+// would get them, and whether there is a channel to post to.
+export async function previewResend({ monday, cons }, overrides = {}) {
+  const dependencies = withDefaults(overrides);
+  const chats = await digestChats(monday, cons, dependencies);
+  return { messages: houseDigestMessages(monday, cons), chatCount: chats.length, hasChannel: Boolean(dependencies.channelId()) };
+}
+
+// Sends one chat its digest. True when every part arrived.
+async function resendToChat({ recipient, messages }, dependencies) {
+  try {
+    for (const message of messages) {
+      await dependencies.sendRich(recipient.chatId, message);
+    }
+    return true;
+  } catch (error) {
+    console.warn(`[furst] digest resend failed for ${shortId(recipient.id)}: ${error.message}`);
+    if (isChatGone(error)) {
+      await forgetChat(recipient, dependencies);
+    }
+    return false;
+  }
+}
+
+// Posts the digest to the channel again. True when every part arrived.
+async function resendToChannel(monday, cons, dependencies) {
+  try {
+    for (const message of houseDigestMessages(monday, cons)) {
+      await dependencies.sendRich(dependencies.channelId(), message);
+    }
+    return true;
+  } catch (error) {
+    console.warn(`[furst] channel digest resend failed: ${error.message}`);
+    return false;
+  }
+}
+
+// Sends the digest again to every chat that gets it, and to the channel when
+// asked. Returns { sent, failed, channel }; channel is null when not asked.
+export async function resendDigest({ monday, cons, includeChannel = false }, overrides = {}) {
+  const dependencies = withDefaults(overrides);
+  const counts = { sent: 0, failed: 0, channel: null };
+  for (const batch of groups(await digestChats(monday, cons, dependencies), BATCH_SIZE)) {
+    const results = await Promise.all(batch.map((chat) => resendToChat(chat, dependencies)));
+    const sentCount = results.filter(Boolean).length;
+    counts.sent += sentCount;
+    counts.failed += results.length - sentCount;
+  }
+  if (includeChannel && dependencies.channelId()) {
+    counts.channel = await resendToChannel(monday, cons, dependencies);
   }
   return counts;
 }

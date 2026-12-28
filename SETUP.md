@@ -98,7 +98,8 @@ still works for anyone who prefers it, for example `/digest off` or
 `/regions sg my`.
 
 `/chatid` is left out on purpose. It is only for staff, to find a chat's id
-for `TELEGRAM_STAFF_CHAT_ID`, and still works when typed.
+for `TELEGRAM_STAFF_CHAT_ID`, and still works when typed. `/resend` is left out
+too: it sends the Monday digest again, and only works in a staff chat.
 
 ## 7. Bot Settings
 
@@ -107,7 +108,7 @@ Under **Edit Bot** > **Bot Settings**:
 | Setting | Choose | Why |
 | --- | --- | --- |
 | **Inline Mode** (`/setinline`) | Off | The bot does not answer `@botname` queries in other chats. |
-| **Allow Groups?** (`/setjoingroups`) | **Enable** | Lets the bot be added to the staff group. In any group it only answers `/chatid` and ignores everything else; all other commands work in private chats. |
+| **Allow Groups?** (`/setjoingroups`) | **Enable** | Lets the bot be added to the staff group. In any group it only answers `/chatid`, and `/resend` from an admin of the staff group, and ignores everything else; all other commands work in private chats. |
 | **Group Privacy** (`/setprivacy`) | **Enable** (the default) | In a group the bot then sees only commands meant for it, never the chat itself. |
 | **Payments**, **Domain**, **Web App**, **Business Mode** | Leave unset | FURST uses none of them. |
 | **Menu Button** | Leave as the commands list | The menu button then opens the command list above. |

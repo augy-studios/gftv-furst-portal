@@ -323,6 +323,14 @@ takes one or more chats separated by commas:
   that number;
 - `@username` of a staff member who has messaged the bot at least once.
 
+**Sending the digest again (staff).** `/resend`, sent to the bot in a chat
+listed in `TELEGRAM_STAFF_CHAT_ID`, shows this week's "Furcons this weekend"
+message and asks before sending it to anyone: to every Telegram subscriber, or
+to the channel as well. Each subscriber gets it in their own language and
+regions, and one tap sends once. In a staff group only the group's admins can
+use it. The chat has to be listed by its number, not its `@username`. Web push
+is not sent again.
+
 **How people subscribe.** From the site: the bell, then **Also send to
 Telegram**, opens the bot with a one-time code that links that chat to the
 browser's choices (the chat then follows whatever is chosen on the site).

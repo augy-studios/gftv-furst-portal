@@ -11,7 +11,7 @@
             "maxDuration": 300
         },
         "api/telegram/webhook.js": {
-            "maxDuration": 30
+            "maxDuration": 300
         },
         "api/share.js": {
             "includeFiles": "index.html"

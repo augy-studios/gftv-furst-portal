@@ -10,8 +10,9 @@ import assert from 'node:assert/strict';
 
 import { tServer } from '../api/_lib/i18n-server.js';
 import { diffCons } from '../api/_lib/diff.js';
+import { mondayOf } from '../api/_lib/dates.js';
 import { digestHouse, digestLocale, digestTelegram, weekendCons, reminderCons, newNotice, plusDays } from '../api/_lib/messages.js';
-import { buildMessages, collectRecipients } from '../api/_lib/notify.js';
+import { buildMessages, collectRecipients, previewResend, resendDigest } from '../api/_lib/notify.js';
 import { handleUpdate, parseCommand, localeFromTelegram, searchCons } from '../api/telegram/webhook.js';
 
 // English text whatever the locale, with the real plural rules.
@@ -665,4 +666,147 @@ test('webhook: Taiwan is "Taiwan*" on the /regions buttons, in the toast and in 
   assert.match(found.rich.fallback, /Infurnity \(2026\)\n.*, Taiwan\*/);
   assert.match(found.rich.markdown, /Taiwan\\\*/);
   assert.equal(searchCons([taiwanCon], 'taiwan', '2026-12-07').length, 1);
+});
+
+// --- /resend ----------------------------------------------------------------
+
+test('mondayOf: the Monday of the same week, Sunday included', () => {
+  assert.equal(mondayOf('2026-12-28'), '2026-12-28');
+  assert.equal(mondayOf('2027-01-03'), '2026-12-28');
+  assert.equal(mondayOf('2027-01-04'), '2027-01-04');
+});
+
+const DIGEST_PREFS = { digest: true, digestRegions: [], follows: [], changes: true, reminders: true, newCons: false, newRegions: [], digestBilingual: true };
+
+// Chat 1 gets everything, 2 turned the digest off, 3 wants a country with no
+// cons, 4 is linked to a device and wants Malaysia only.
+function resendOverrides(sendRich, channel = null) {
+  const chats = [
+    ['1', { prefs: DIGEST_PREFS, locale: 'en', device: null }],
+    ['2', { prefs: { ...DIGEST_PREFS, digest: false }, locale: 'en', device: null }],
+    ['3', { prefs: { ...DIGEST_PREFS, digestRegions: ['jp'] }, locale: 'en', device: null }],
+    ['4', { prefs: DIGEST_PREFS, locale: 'en', device: 'dev-1' }],
+  ];
+  const devices = [['dev-1', { subscription: null, prefs: { ...DIGEST_PREFS, digestRegions: ['my'] }, locale: 'en', telegram: '4' }]];
+  const deleted = [];
+  return {
+    deleted,
+    devices: { all: async () => devices, get: async () => null },
+    chats: { all: async () => chats, delete: async (key) => void deleted.push(key) },
+    sendRich,
+    translate,
+    channelId: () => channel,
+  };
+}
+
+test('resendDigest: only digest subscribers, each with their own regions; the channel only when asked', async () => {
+  const sent = [];
+  const overrides = resendOverrides(async (chat, rich) => void sent.push([chat, rich.markdown]), '@channel');
+  const options = { monday: '2026-12-07', cons: [PATAS, FUM] };
+  const preview = await previewResend(options, overrides);
+  assert.equal(preview.chatCount, 2);
+  assert.equal(preview.hasChannel, true);
+  assert.equal(preview.messages[0].markdown, digestHouse([FUM, PATAS]).markdown);
+  assert.equal(sent.length, 0);
+
+  assert.deepEqual(await resendDigest(options, overrides), { sent: 2, failed: 0, channel: null });
+  assert.deepEqual(sent.map(([chat]) => chat).sort(), ['1', '4']);
+  assert.ok(!sent.find(([chat]) => chat === '4')[1].includes('Patas'));
+
+  sent.length = 0;
+  assert.deepEqual(await resendDigest({ ...options, includeChannel: true }, overrides), { sent: 2, failed: 0, channel: true });
+  assert.equal(sent.at(-1)[0], '@channel');
+});
+
+test('resendDigest: a failed chat is counted, and one that blocked the bot is forgotten', async () => {
+  const overrides = resendOverrides(async (chat) => {
+    if (chat === '1') {
+      throw new Error('telegram sendMessage 403: blocked');
+    }
+  });
+  assert.deepEqual(await resendDigest({ monday: '2026-12-07', cons: [PATAS, FUM] }, overrides), { sent: 1, failed: 1, channel: null });
+  assert.deepEqual(overrides.deleted, ['1']);
+});
+
+// Bot dependencies for /resend, with chat 7 and group -100 as staff chats and
+// user 50 as the group's admin. `resends` lists every resend that ran.
+function resendDeps(staffChats = ['7', '-100']) {
+  const { deps, sent } = fakeDeps([PATAS, FUM]);
+  const resends = [];
+  const claimed = new Set();
+  const recordCall = deps.telegram.callBot;
+  deps.telegram.callBot = async (method, payload) => {
+    if (method === 'getChatAdministrators') {
+      return [{ status: 'administrator', user: { id: 50 } }];
+    }
+    return recordCall(method, payload);
+  };
+  deps.staffChats = () => staffChats;
+  deps.markSent = async (key) => {
+    const isNew = !claimed.has(key);
+    claimed.add(key);
+    return isNew;
+  };
+  deps.previewResend = async ({ cons }) => ({ messages: [digestHouse(cons)], chatCount: 12, hasChannel: true });
+  deps.resendDigest = async (options) => {
+    resends.push(options);
+    return { sent: 11, failed: 1, channel: options.includeChannel ? true : null };
+  };
+  return { deps, sent, resends };
+}
+
+test('webhook: /resend previews and asks first, then one tap sends once', async () => {
+  const { deps, sent, resends } = resendDeps();
+  await handleUpdate(updateWithText('/resend'), deps);
+  assert.deepEqual(sent.map((entry) => [entry.kind, entry.chat]), [['rich', 7], ['text', 7]]);
+  const question = sent.at(-1);
+  assert.deepEqual(buttonTexts(question.extra.reply_markup), ['Send to 12 chats', 'Send to 12 chats and the channel', 'Cancel']);
+  assert.equal(resends.length, 0);
+
+  await handleUpdate(tapOn('resend:chats:2026-12-07', question), deps);
+  assert.equal(resends.length, 1);
+  assert.equal(resends[0].monday, '2026-12-07');
+  assert.equal(resends[0].includeChannel, false);
+  assert.equal(sent.at(-1).payload.text, 'Digest sent to 11 chats. Failed for 1 chat.');
+
+  // A double tap, on either button, sends nothing more.
+  await handleUpdate(tapOn('resend:chats:2026-12-07', question), deps);
+  await handleUpdate(tapOn('resend:all:2026-12-07', question), deps);
+  assert.equal(resends.length, 1);
+  // A new /resend message can send again, to the channel too.
+  await handleUpdate(tapOn('resend:all:2026-12-07', question, 22), deps);
+  assert.equal(resends.at(-1).includeChannel, true);
+  assert.match(sent.at(-1).payload.text, /Posted to the channel/);
+});
+
+test('webhook: /resend cancel and a button from another week send nothing', async () => {
+  const { deps, sent, resends } = resendDeps();
+  await handleUpdate(tapButton('resend:cancel:2026-12-07', 31), deps);
+  assert.match(sent.at(-1).payload.text, /Nothing was sent/);
+  await handleUpdate(tapButton('resend:all:2026-11-30', 32), deps);
+  assert.match(sent.at(-1).payload.text, /another week/);
+  assert.equal(resends.length, 0);
+});
+
+test('webhook: /resend is refused outside staff chats and for group members who are not admins', async () => {
+  const outsider = resendDeps(['999', '@ana']);
+  await handleUpdate(updateWithText('/resend'), outsider.deps);
+  assert.match(outsider.sent.at(-1).rich.markdown, /\/week/);
+  await handleUpdate(tapButton('resend:all:2026-12-07'), outsider.deps);
+  assert.equal(outsider.resends.length, 0);
+
+  const { deps, sent, resends } = resendDeps();
+  const inGroup = (userId) => ({ message: { chat: { id: -100, type: 'supergroup' }, from: { id: userId }, text: '/resend@FurstBot' } });
+  const tapInGroup = (userId) => ({ callback_query: { id: 'g', data: 'resend:chats:2026-12-07', from: { id: userId }, message: { message_id: 40, chat: { id: -100, type: 'supergroup' } } } });
+  await handleUpdate(inGroup(51), deps);
+  assert.equal(sent.length, 0);
+  await handleUpdate(tapInGroup(51), deps);
+  assert.equal(resends.length, 0);
+  // The refused tap only stops the button's spinner.
+  assert.deepEqual(sent, [{ kind: 'answer', id: 'g', text: '' }]);
+  sent.length = 0;
+  await handleUpdate(inGroup(50), deps);
+  assert.equal(sent.length, 2);
+  await handleUpdate(tapInGroup(50), deps);
+  assert.equal(resends.length, 1);
 });
